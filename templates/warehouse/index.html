@@ -4,6 +4,12 @@
 
 {% block content %}
   <main class="workspace dashboard">
+    {% if warehouse_scope_missing %}
+      <div class="alert alert-warning" role="alert">
+        Ответственный не назначил вам группу складов. Обратитесь к администратору.
+        {% if perms.spares.manage_warehouse_users %}<a class="alert-link" href="{% url 'warehouse_admin:users' %}">Настроить доступ сотрудников</a>{% endif %}
+      </div>
+    {% endif %}
     <section class="dashboard-welcome" aria-labelledby="dashboard-title">
       <div>
         <p class="eyebrow mb-2">Складской учёт</p>

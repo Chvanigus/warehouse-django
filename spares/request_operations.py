@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Model
 
 from .forms import OperationReceiptForm, OperationWriteOffForm
@@ -12,6 +12,42 @@ from .invoice_forms import InvoiceHeaderForm, InvoiceLineForm
 from .invoice_services import post_receipt_invoice
 from .transfer_forms import TransferForm
 from .transfer_models import post_transfer
+from .validators import load_operation_actor
+from .warehouse_access import require_warehouse_access, scope_form
+
+
+def extract_payload_warehouse_ids(kind, payload):
+    """Извлекает полный набор существующих складов; некорректный снимок не получает область доступа."""
+    from .models import Stock, Warehouses
+
+    def identifier(value):
+        """Принимает только положительный целочисленный ключ JSON или HTML-формы."""
+        if isinstance(value, bool) or not isinstance(value, (str, int)):
+            raise ValueError
+        result = int(value)
+        if result <= 0 or str(value).strip() != str(result):
+            raise ValueError
+        return result
+
+    try:
+        if not isinstance(payload, dict):
+            return set()
+        if kind == 'receipt':
+            ids = {identifier(payload['warehouse'])}
+        elif kind == 'receipt_invoice':
+            ids = {identifier(payload['header']['warehouse'])}
+        elif kind == 'writeoff':
+            ids = {Stock.objects.get(pk=identifier(payload['spares_list'])).warehouse_id}
+        elif kind == 'transfer':
+            ids = {
+                Stock.objects.get(pk=identifier(payload['source'])).warehouse_id,
+                identifier(payload['destination']),
+            }
+        else:
+            return set()
+        return ids if Warehouses.objects.filter(pk__in=ids).count() == len(ids) else set()
+    except (KeyError, TypeError, ValueError, OverflowError, Stock.DoesNotExist):
+        return set()
 
 
 def _serialize_value(value):
@@ -53,14 +89,14 @@ def _journal_result(route, entry):
 
 def _apply_receipt(payload, actor):
     """Проверяет сохранённые реквизиты и проводит приход одной позиции."""
-    receipt = _validate_form(OperationReceiptForm(payload)).save()
+    receipt = _validate_form(scope_form(OperationReceiptForm(payload), actor)).save()
     return _journal_result('operations:receipts', receipt)
 
 
 def _apply_invoice(payload, actor):
     """Повторно проверяет реквизиты и проводит все позиции накладной."""
-    header = _validate_form(InvoiceHeaderForm(payload['header'])).cleaned_data
-    lines = [_validate_form(InvoiceLineForm(line)).cleaned_data for line in payload['lines']]
+    header = _validate_form(scope_form(InvoiceHeaderForm(payload['header']), actor)).cleaned_data
+    lines = [_validate_form(scope_form(InvoiceLineForm(line), actor)).cleaned_data for line in payload['lines']]
     invoice = post_receipt_invoice(
         actor=actor, header=header, lines=lines, preview_version=payload.get('preview_version'),
     )
@@ -69,7 +105,7 @@ def _apply_invoice(payload, actor):
 
 def _apply_writeoff(payload, actor):
     """Проверяет остаток и неизменность назначения перед списанием."""
-    form = _validate_form(OperationWriteOffForm(payload))
+    form = _validate_form(scope_form(OperationWriteOffForm(payload), actor))
     if assignment_snapshot(form.cleaned_data['machine_list']) != payload['assignment']:
         raise ValidationError('Назначение техники изменилось после подачи заявки. Оформите новую заявку.')
     return _journal_result('operations:writeoffs', form.save())
@@ -77,7 +113,7 @@ def _apply_writeoff(payload, actor):
 
 def _apply_transfer(payload, actor):
     """Повторно проверяет склады и количество перед проведением перемещения."""
-    transfer = post_transfer(actor=actor, **_validate_form(TransferForm(payload)).cleaned_data)
+    transfer = post_transfer(actor=actor, **_validate_form(scope_form(TransferForm(payload), actor)).cleaned_data)
     return {'route': 'transfers:detail', 'pk': transfer.pk}
 
 
@@ -89,11 +125,14 @@ OPERATIONS = {
 }
 
 
+@transaction.atomic
 def apply_request(kind, payload, actor):
     """Проводит одну заявку от имени согласовавшего сотрудника и возвращает ссылку."""
     operation = OPERATIONS.get(kind)
     if operation is None:
         raise ValidationError('Неизвестный вид складской заявки.')
+    actor = load_operation_actor(actor, 'Для проведения заявки нужен действующий автор.')
+    require_warehouse_access(actor, *extract_payload_warehouse_ids(kind, payload), write=True)
     try:
         return operation(payload, actor)
     except (IntegrityError, KeyError, TypeError, ValueError) as error:

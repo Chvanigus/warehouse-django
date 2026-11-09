@@ -6,9 +6,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import HttpResponseRedirect
 
-from .catalog_forms import ManualStockForm, StockCorrectionForm
+from .catalog_forms import ManualStockForm, SpareCatalogForm, StockCorrectionForm
 from .forms import ReceiptForm, WriteOffForm
-from .models import Spares, Warehouses, Company, Contractors, Workers, Machines, MachineWorker, MeasureMeasurement, \
+from .models import SpareCategory, Spares, Warehouses, Company, Contractors, Workers, Machines, MachineWorker, MeasureMeasurement, \
     Trailers, Receipt, Stock, WriteOff, Movement
 from .stock_adjustments import save_manual_stock
 from .validators import load_operation_actor
@@ -57,8 +57,18 @@ class PostedOperationAdmin(StockOperationAdmin):
 @admin.register(Spares)
 class SparesAdmin(admin.ModelAdmin):
     """Настраивает список и поиск запчастей по названию и артикулу."""
-    list_display = ('name', 'sku')
+    form = SpareCatalogForm
+    list_display = ('name', 'sku', 'category', 'category_needs_review')
+    list_filter = ('category', 'category_needs_review')
     search_fields = ('name', 'sku')
+
+
+@admin.register(SpareCategory)
+class SpareCategoryAdmin(admin.ModelAdmin):
+    """Редактирует названия категорий с сохранением стабильных служебных кодов."""
+
+    list_display = ('name',)
+    search_fields = ('name',)
 
 
 @admin.register(Warehouses)

@@ -12,16 +12,19 @@ from django.utils.functional import cached_property
 from django.views.generic import CreateView, DeleteView, ListView, TemplateView, UpdateView
 
 from . import models
-from .catalog_forms import ManualStockForm, StockCorrectionForm
+from .catalog_forms import ManualStockForm, SpareCatalogForm, StockCorrectionForm
+from .pagination import BoundedPaginationMixin
 from .permission_views import CurrentPermissionPostMixin
 from .report_forms import StockMinimumFilterForm
 from .stock_adjustments import save_manual_stock
+from .warehouse_access import WarehouseScopedViewMixin, scope_form
 
 
 CATALOGS = {
     'companies': (models.Company, ('name',)),
     'warehouses': (models.Warehouses, ('name',)),
-    'spares': (models.Spares, ('name', 'sku')),
+    'spares': (models.Spares, ('name', 'sku', 'category')),
+    'categories': (models.SpareCategory, ('name',)),
     'measures': (models.MeasureMeasurement, ('name',)),
     'contractors': (models.Contractors, ('name', 'contact', 'contact_name')),
     'workers': (models.Workers, ('name',)),
@@ -52,7 +55,7 @@ class CatalogIndexView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class CatalogViewMixin(LoginRequiredMixin, PermissionRequiredMixin):
+class CatalogViewMixin(WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Связывает маршрут справочника с его моделью, полями и правами."""
     action = 'view'
 
@@ -86,10 +89,8 @@ class CatalogViewMixin(LoginRequiredMixin, PermissionRequiredMixin):
         return context
 
 
-class CatalogListingMixin(CatalogViewMixin):
+class CatalogListingMixin(BoundedPaginationMixin, CatalogViewMixin):
     """Добавляет пагинацию и разрешённые действия к спискам справочников."""
-
-    paginate_by = 30
 
     def get_context_data(self, **kwargs):
         """Передаёт права добавления, изменения и удаления строк справочника."""
@@ -121,8 +122,19 @@ class CatalogListView(CatalogListingMixin, ListView):
                 )
             return queryset
         queryset = queryset.order_by('name', 'pk')
-        if query and self.model is models.Spares:
-            return queryset.filter(Q(name__iregex=query) | Q(sku__iregex=query))
+        if self.model is models.Spares:
+            queryset = queryset.select_related('category')
+            category = self.request.GET.get('category', '')
+            if category:
+                if category == 'unknown':
+                    queryset = queryset.filter(Q(category__isnull=True) | Q(category__code='unknown'))
+                elif category.isascii() and category.isdecimal() and len(category) < 19:
+                    queryset = queryset.filter(category_id=category)
+                else:
+                    queryset = queryset.none()
+            if self.request.GET.get('needs_review') == '1':
+                queryset = queryset.filter(category_needs_review=True)
+            return queryset.filter(Q(name__iregex=query) | Q(sku__iregex=query)) if query else queryset
         return queryset.filter(name__iregex=query) if query else queryset
 
     def get_context_data(self, **kwargs):
@@ -136,6 +148,17 @@ class CatalogListView(CatalogListingMixin, ListView):
                 for item in context['object_list']
             ],
         )
+        if self.model is models.Spares:
+            context.update(
+                category_choices=models.SpareCategory.objects.exclude(code='unknown'),
+                selected_category=self.request.GET.get('category', ''),
+                needs_review=self.request.GET.get('needs_review') == '1',
+            )
+            context['columns'].append('Проверка категории')
+            context['rows'] = [
+                (item.pk, [item.name, item.sku, item.category_name, item.category_status])
+                for item in context['object_list']
+            ]
         return context
 
 
@@ -147,7 +170,7 @@ class StockMinimumListView(CatalogListingMixin, ListView):
     @cached_property
     def filters(self):
         """Создаёт форму фильтров минимальных остатков из параметров GET."""
-        return StockMinimumFilterForm(self.request.GET or None)
+        return scope_form(StockMinimumFilterForm(self.request.GET or None), self.request.user)
 
     def get_queryset(self):
         """Считает доступное количество и ограничивает список правилами пополнения."""
@@ -167,6 +190,12 @@ class StockMinimumListView(CatalogListingMixin, ListView):
 class CatalogFormMixin(CurrentPermissionPostMixin, CatalogViewMixin):
     """Обеспечивает общий шаблон и атомарное сохранение записей справочника."""
     template_name = 'spares/catalog/form.html'
+
+    def get_form_class(self):
+        """Для запчастей использовать форму с защитой ручного назначения категории."""
+        if self.model is models.Spares:
+            return SpareCatalogForm
+        return super().get_form_class()
 
     def get_context_data(self, **kwargs):
         """Передаёт заголовок формы в общий шаблон справочников."""
@@ -208,7 +237,7 @@ class CatalogDeleteView(CurrentPermissionPostMixin, CatalogViewMixin, DeleteView
         return response
 
 
-class StockFormViewMixin(CurrentPermissionPostMixin, LoginRequiredMixin, PermissionRequiredMixin):
+class StockFormViewMixin(WarehouseScopedViewMixin, CurrentPermissionPostMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Сохраняет ручные изменения остатка с записью автора и причины."""
     model = models.Stock
     form_class = ManualStockForm

@@ -8,9 +8,12 @@ from django.urls import NoReverseMatch, reverse
 from django.views import View
 from django.views.generic import DetailView, ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .request_details import describe_request
 from .request_models import StockRequest
 from .request_services import approve_stock_request, reject_stock_request
+from .warehouse_access import filter_warehouse_queryset, has_global_warehouse_access, is_director
 
 
 RESULT_VIEW_PERMISSIONS = {
@@ -28,18 +31,17 @@ class StockRequestAccessMixin(LoginRequiredMixin, PermissionRequiredMixin):
 
     def get_queryset(self):
         """Даёт согласующему полную очередь, а другим пользователям — свои заявки."""
-        queryset = StockRequest.objects.all()
-        if self.request.user.has_perm('spares.approve_stockrequest'):
+        queryset = filter_warehouse_queryset(StockRequest.objects.all(), self.request.user)
+        if has_global_warehouse_access(self.request.user) or self.request.user.has_perm('spares.approve_stockrequest'):
             return queryset
         return queryset.filter(created_by_id=self.request.user.pk)
 
 
-class StockRequestListView(StockRequestAccessMixin, ListView):
+class StockRequestListView(BoundedPaginationMixin, StockRequestAccessMixin, ListView):
     """Показывает постраничную очередь заявок с фильтром состояния."""
 
     template_name = 'spares/stock_requests/list.html'
     context_object_name = 'stock_requests'
-    paginate_by = 30
 
     def get_status(self):
         """Выбирает допустимый статус, отдавая приоритет ожидающим решения заявкам."""
@@ -93,6 +95,7 @@ class StockRequestDetailView(StockRequestAccessMixin, DetailView):
                 self.object.status == StockRequest.Status.PENDING
                 and self.object.created_by_id != user.pk
                 and user.has_perm('spares.approve_stockrequest')
+                and not is_director(user)
             ),
             **kwargs,
         )

@@ -1,12 +1,14 @@
 """Справочники, складские документы, остатки и история их изменений."""
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, router, transaction
 from django.utils import timezone
+from django.utils.text import slugify
 
 from spares.database_lock import lock_warehouse_writes
 from spares.mixins import (
@@ -18,7 +20,8 @@ from spares.mixins import (
     SpareMixin,
     WarehouseMixin,
 )
-from spares.validators import require_operation_actor, validate_posting_date
+from spares.validators import load_operation_actor, require_operation_actor, validate_posting_date
+from spares.warehouse_access import require_warehouse_access
 
 
 class MeasureMeasurement(NameMixin):
@@ -35,10 +38,61 @@ class MeasureMeasurement(NameMixin):
         verbose_name = 'Мера измерения'
 
 
+class SpareCategory(models.Model):
+    """Редактируемая группа запчастей без влияния на складские документы."""
+
+    name = models.CharField(max_length=255, unique=True, verbose_name='Название')
+    code = models.SlugField(max_length=64, unique=True, editable=False)
+    is_system = models.BooleanField(default=False, editable=False)
+
+    def __str__(self):
+        """Вернуть название категории в списках и формах."""
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """Назначить новым пользовательским категориям постоянный внутренний код."""
+        if not self.code:
+            self.code = f'{slugify(self.name)[:30] or "category"}-{uuid4().hex[:12]}'
+        super().save(*args, **kwargs)
+
+    class Meta:
+        """Задать русские названия и стабильный порядок категорий."""
+
+        verbose_name = 'Категория запчастей'
+        verbose_name_plural = 'Категории запчастей'
+        ordering = ('name', 'pk')
+
+
 class Spares(NameMixin):
     """Справочная запчасть с необязательным уникальным артикулом."""
 
     sku = models.CharField(max_length=64, blank=True, null=True, unique=True, verbose_name='Артикул')
+    category = models.ForeignKey(
+        SpareCategory, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='spares', verbose_name='Категория',
+    )
+    category_source = models.CharField(
+        max_length=8, blank=True, editable=False,
+        choices=(('manual', 'Вручную'), ('auto', 'Автоматически')),
+        verbose_name='Источник категории',
+    )
+    category_confidence = models.DecimalField(
+        max_digits=3, decimal_places=2, null=True, blank=True, editable=False,
+        verbose_name='Уверенность классификации',
+    )
+    category_needs_review = models.BooleanField(default=True, verbose_name='Проверить категорию')
+    category_rule = models.CharField(max_length=100, blank=True, editable=False, verbose_name='Правило категории')
+
+    @property
+    def category_name(self):
+        """Показывать неопределённую категорию явно, в том числе при пустой ссылке."""
+        return self.category.name if self.category_id else 'Не определено'
+
+    @property
+    def category_status(self):
+        """Объяснить, кто назначил категорию и нужна ли проверка."""
+        source = self.get_category_source_display() or 'Не определено'
+        return f'{source} · проверить' if self.category_needs_review else source
 
     def __str__(self):
         """Добавить артикул к названию, если он задан."""
@@ -296,9 +350,11 @@ class StockOperation(CompanyMixin, SpareMixin, MeasureMixin, WarehouseMixin, Pri
         using = router.db_for_write(type(self), instance=self)
         with transaction.atomic(using=using):
             lock_warehouse_writes(using)
+            actor = load_operation_actor(actor, 'Для отмены нужен действующий автор.')
             previous = self._stored(using, lock=True)
             if previous is None or previous.cancelled_at is not None:
                 raise ValidationError('Документ уже отменён или отсутствует.')
+            require_warehouse_access(actor, previous.warehouse_id, write=True)
             if getattr(previous, 'invoice_id', None) is not None and not allow_invoice:
                 raise ValidationError('Откройте накладную, чтобы отменить все её позиции.')
             Stock.adjust(previous, -previous.quantity, using, persist=True)
@@ -599,3 +655,4 @@ from .inventory_sheet_models import InventorySheet, InventorySheetLine
 from .request_models import StockRequest
 from .threshold_models import StockMinimum
 from .transfer_models import StockTransfer
+from .access_models import WarehouseGroup

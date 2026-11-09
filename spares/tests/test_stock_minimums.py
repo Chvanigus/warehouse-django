@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from spares.models import Company, MeasureMeasurement, Spares, Stock, Warehouses
 from spares.threshold_models import StockMinimum
+from spares.tests.scopes import assign_warehouses
 
 
 class StockMinimumTests(TestCase):
@@ -30,6 +31,7 @@ class StockMinimumTests(TestCase):
         cls.other_company = Company.objects.create(name='Филиал')
         cls.warehouse = Warehouses.objects.create(name='Основной')
         cls.other_warehouse = Warehouses.objects.create(name='Запасной')
+        assign_warehouses(cls.operator, cls.warehouse, cls.other_warehouse)
         cls.measure = MeasureMeasurement.objects.create(name='шт.')
 
     def setUp(self):

@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spares.models import Company, Contractors, Receipt, Spares, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class AnalyticsPageTests(TestCase):
@@ -24,6 +25,7 @@ class AnalyticsPageTests(TestCase):
             price=3,
         )
         cls.reader = get_user_model().objects.create_user('analytics-reader')
+        assign_warehouses(cls.reader, cls.warehouse)
 
     def grant(self, *codenames):
         """Выдаёт нужные права и входит под тестовым пользователем."""

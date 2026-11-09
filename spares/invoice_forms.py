@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from .invoice_services import MAX_INVOICE_LINES, validate_invoice_lines, validate_invoice_number
 from .models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Warehouses
+from .choice_widgets import RemoteChoiceSelect
 
 
 class InvoiceHeaderForm(forms.Form):
@@ -48,7 +49,9 @@ class InvoiceUploadForm(InvoiceHeaderForm):
 
 class InvoiceLineForm(forms.Form):
     """Проверяет запчасть, количество, цену и допустимую сумму строки."""
-    spare = forms.ModelChoiceField(label='Запчасть', queryset=Spares.objects.order_by('name', 'pk'))
+    spare = forms.ModelChoiceField(
+        label='Запчасть', queryset=Spares.objects.order_by('name', 'pk'), widget=RemoteChoiceSelect('spares'),
+    )
     measure = forms.ModelChoiceField(
         label='Единица измерения', queryset=MeasureMeasurement.objects.order_by('name', 'pk'), required=False,
     )

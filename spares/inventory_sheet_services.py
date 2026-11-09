@@ -10,6 +10,7 @@ from .inventory_sheet_models import InventorySheet, InventorySheetLine
 from .models import InventoryCount, Stock
 from .stock_adjustments import record_manual_stock, stock_version
 from .validators import load_operation_actor
+from .warehouse_access import require_warehouse_access
 
 
 MAX_SHEET_LINES = 100
@@ -27,6 +28,7 @@ def _lock_stocks(stock_ids):
 def submit_inventory_sheet(*, warehouse, actor, entries, note='', expected_versions=None):
     """Сохранить ведомость со снимками и сразу провести её, если автор вправе проверять."""
     actor = load_operation_actor(actor, 'Для операции нужен действующий автор.')
+    require_warehouse_access(actor, warehouse, write=True)
     entries = list(entries)
     if not 1 <= len(entries) <= MAX_SHEET_LINES:
         raise ValidationError(f'Укажите от 1 до {MAX_SHEET_LINES} позиций.')
@@ -62,6 +64,7 @@ def _apply_sheet_counts(sheet, actor):
     if not lines:
         raise ValidationError('Ведомость не содержит позиций.')
     stocks = _lock_stocks([line.count.stock_id for line in lines])
+    require_warehouse_access(actor, *{stock.warehouse_id for stock in stocks.values()}, write=True)
     latest_counts = dict(
         InventoryCount.objects.filter(stock_id__in=stocks)
         .exclude(sheet_line__sheet__status=InventorySheet.Status.REJECTED)
@@ -116,6 +119,7 @@ def review_inventory_sheet(sheet, *, actor, approve, note=''):
         sheet = InventorySheet.objects.select_for_update().get(pk=sheet.pk)
     except InventorySheet.DoesNotExist as error:
         raise ValidationError('Ведомость отсутствует.') from error
+    require_warehouse_access(actor, sheet.warehouse_id, write=True)
     if sheet.status != InventorySheet.Status.PENDING:
         raise ValidationError('Ведомость уже проверена.')
     if sheet.created_by_id == actor.pk:

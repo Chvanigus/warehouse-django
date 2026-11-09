@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spares.models import Company, Contractors, Receipt, Spares, Stock, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class DashboardTests(TestCase):
@@ -22,6 +23,7 @@ class DashboardTests(TestCase):
         ))
         company = Company.objects.create(name='Фирма')
         warehouse = Warehouses.objects.create(name='Основной')
+        assign_warehouses(user, warehouse)
         spare = Spares.objects.create(name='Колодки')
         contractor = Contractors.objects.create(name='Поставщик')
         for operation_date in (date(2026, 10, 28), date(2026, 11, 2), date(2026, 11, 3)):

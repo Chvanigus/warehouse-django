@@ -7,7 +7,7 @@ from re import escape
 from django import forms
 from django.db.models import Q
 
-from spares.models import Company, Contractors, Machines, Trailers, Warehouses
+from spares.models import Company, Contractors, Machines, SpareCategory, Trailers, Warehouses
 
 
 RUSSIAN_MONTHS = (
@@ -127,6 +127,14 @@ class StockGroupFilterForm(forms.Form):
             'class': 'form-control', 'type': 'search', 'placeholder': 'Например, масляный фильтр или LF-9009',
         }),
     )
+    category = forms.ModelChoiceField(
+        queryset=SpareCategory.objects.all(), label='Категория запчасти', required=False,
+        empty_label='Все категории', widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    needs_review = forms.BooleanField(
+        label='Проверить категорию', required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
     warehouse = forms.ModelChoiceField(
         queryset=Warehouses.objects.order_by('name', 'pk'),
         label='Склад',
@@ -157,11 +165,28 @@ class StockGroupFilterForm(forms.Form):
             queryset = queryset.filter(warehouse=filters['warehouse'])
         if filters['company']:
             queryset = queryset.filter(company=filters['company'])
+        if filters['category']:
+            if filters['category'].code == 'unknown':
+                queryset = queryset.filter(Q(spare__category__isnull=True) | Q(spare__category__code='unknown'))
+            else:
+                queryset = queryset.filter(spare__category=filters['category'])
+        if filters['needs_review']:
+            queryset = queryset.filter(spare__category_needs_review=True)
         return queryset
 
 
 class StockFilterForm(StockGroupFilterForm):
     """Дополняет фильтры остатков переключателем расхождений."""
+    sort = forms.ChoiceField(
+        label='Порядок строк', required=False,
+        choices=(
+            ('name', 'Запчасть: А → Я'), ('-name', 'Запчасть: Я → А'),
+            ('-balance', 'Остаток: сначала больше'), ('balance', 'Остаток: сначала меньше'),
+            ('-price', 'Цена: сначала дороже'), ('price', 'Цена: сначала дешевле'),
+            ('warehouse', 'По складу'),
+        ),
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
     discrepancy = forms.BooleanField(
         label='Только расхождения',
         required=False,

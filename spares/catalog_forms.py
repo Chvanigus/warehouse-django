@@ -4,9 +4,49 @@ from django import forms
 from django.core import signing
 
 from .forms import StockForm
+from .models import Spares
 from .stock_adjustments import stock_version
 
 STOCK_REVISION_SALT = 'spares.stock.correction'
+
+
+class SpareCatalogForm(forms.ModelForm):
+    """Позволяет вручную выбрать и подтвердить категорию, сохраняя источник назначения."""
+
+    confirm_category = forms.BooleanField(
+        label='Категория проверена', required=False,
+        help_text='Подтвердите выбранную категорию после проверки. Автоматические назначения требуют проверки.',
+    )
+
+    def __init__(self, *args, **kwargs):
+        """Запомнить исходную категорию до обработки значений формы."""
+        super().__init__(*args, **kwargs)
+        self.category_before = self.instance.category_id
+        self.fields['category'].empty_label = 'Не определено'
+        if self.instance.pk:
+            self.fields['category'].help_text = self.instance.category_status
+
+    def save(self, commit=True):
+        """Зафиксировать ручной выбор, не стирая метаданные при обычной правке названия."""
+        instance = super().save(commit=False)
+        if instance.category_id != self.category_before or self.cleaned_data.get('confirm_category'):
+            instance.category_source = 'manual'
+            instance.category_confidence = None
+            instance.category_rule = ''
+            instance.category_needs_review = (
+                instance.category_id is None or instance.category.code == 'unknown'
+                or not self.cleaned_data.get('confirm_category')
+            )
+        if commit:
+            instance.save()
+            self.save_m2m()
+        return instance
+
+    class Meta:
+        """Ограничить редактирование полями справочника без служебной уверенности."""
+
+        model = Spares
+        fields = ('name', 'sku', 'category')
 
 
 def validate_stock_version(token, expected):

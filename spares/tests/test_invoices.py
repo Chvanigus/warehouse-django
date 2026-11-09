@@ -18,6 +18,7 @@ from spares.invoice_xlsx import HEADERS
 from spares.models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, Warehouses
 from spares.request_models import StockRequest
 from spares.request_services import approve_stock_request
+from spares.tests.scopes import assign_warehouses
 
 
 class InvoiceWorkflowTests(TestCase):
@@ -67,6 +68,7 @@ class InvoiceWorkflowTests(TestCase):
     def log_in_operator(self):
         """Входит под автором, которому требуется согласование накладной."""
         user = get_user_model().objects.create_user('receipt-requester')
+        assign_warehouses(user, self.warehouse)
         user.user_permissions.add(*Permission.objects.filter(
             content_type__app_label='spares', codename__in=('add_receipt', 'add_stockrequest', 'view_stockrequest'),
         ))

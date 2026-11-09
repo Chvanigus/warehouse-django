@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from .request_models import StockRequest
 from .validators import load_operation_actor
+from .warehouse_access import require_warehouse_access
 
 
 def _require_permission(actor, permission):
@@ -39,6 +40,7 @@ def _pending_for_review(request_pk, actor):
         raise PermissionDenied('Автор не может рассмотреть собственную ожидающую заявку.')
     if stock_request.status != StockRequest.Status.PENDING:
         raise ValidationError('Решение по заявке уже принято.')
+    require_warehouse_access(actor, *stock_request.warehouses.values_list('pk', flat=True), write=True)
     return stock_request
 
 
@@ -61,6 +63,7 @@ def _apply(stock_request, actor, *, automatic=False):
     """Проводит операцию из снимка и связывает заявку с полученным документом."""
     from .request_operations import apply_request
 
+    require_warehouse_access(actor, *stock_request.warehouses.values_list('pk', flat=True), write=True)
     result = apply_request(stock_request.kind, _snapshot(stock_request.payload), actor)
     if (
         not isinstance(result, dict) or not isinstance(result.get('route'), str) or not result['route']
@@ -81,9 +84,14 @@ def submit_stock_request(kind, payload, *, actor, title):
     title = (title or '').strip()[:StockRequest._meta.get_field('title').max_length]
     if not title:
         raise ValidationError('Укажите описание заявки.')
+    from .request_operations import extract_payload_warehouse_ids
+    payload = _snapshot(payload)
+    warehouse_ids = extract_payload_warehouse_ids(kind, payload)
+    require_warehouse_access(actor, *warehouse_ids, write=True)
     stock_request = StockRequest.objects.create(
-        kind=kind, title=title, payload=_snapshot(payload), created_by=actor, created_by_name=actor.get_username(),
+        kind=kind, title=title, payload=payload, created_by=actor, created_by_name=actor.get_username(),
     )
+    stock_request.warehouses.set(warehouse_ids)
     if actor.has_perm('spares.approve_stockrequest'):
         return _apply(stock_request, actor, automatic=True)
     return stock_request

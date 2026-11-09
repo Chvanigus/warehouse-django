@@ -37,8 +37,12 @@
       {% endfor %}
       {% for field in form.visible_fields %}
         <div class="mb-3">
-          {{ field.label_tag }}
-          {{ field|addclass:"form-control" }}
+          {% if field.field.widget.input_type == 'checkbox' %}
+            <div class="form-check">{{ field|addclass:"form-check-input" }} {{ field.label_tag }}</div>
+          {% else %}
+            {{ field.label_tag }}
+            {{ field|addclass:"form-control" }}
+          {% endif %}
           {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
           {% if field.errors %}<div class="text-danger" role="alert">{{ field.errors }}</div>{% endif %}
         </div>

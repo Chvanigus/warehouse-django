@@ -7,6 +7,8 @@ from django.utils import timezone
 from .database_lock import lock_warehouse_writes
 from .invoice_models import ReceiptInvoice
 from .models import Receipt
+from .validators import load_operation_actor
+from .warehouse_access import require_warehouse_access
 
 
 MAX_INVOICE_LINES = 100
@@ -50,6 +52,8 @@ def invoice_version(header, number_key):
 def post_receipt_invoice(*, actor, header, lines, preview_version=None):
     """Сохранить накладную со всеми приходами после проверок даты, строк, номера и версии."""
     lock_warehouse_writes()
+    actor = load_operation_actor(actor, 'Для проведения накладной нужен действующий автор.')
+    require_warehouse_access(actor, header['warehouse'], write=True)
     if header['date'] > timezone.localdate():
         raise ValidationError('Нельзя провести накладную будущей датой.')
     validate_invoice_lines(lines)
@@ -72,14 +76,18 @@ def post_receipt_invoice(*, actor, header, lines, preview_version=None):
 def cancel_receipt_invoice(*, pk, actor, reason):
     """Отменить все приходы накладной и сохранить реквизиты отмены одной транзакцией."""
     lock_warehouse_writes()
+    actor = load_operation_actor(actor, 'Для отмены накладной нужен действующий автор.')
     invoice = ReceiptInvoice.objects.select_for_update().get(pk=pk)
+    require_warehouse_access(actor, invoice.warehouse_id, write=True)
     if invoice.cancelled_at is not None:
         raise ValidationError('Накладная уже отменена.')
     reason = ReceiptInvoice._meta.get_field('cancellation_reason').clean(reason.strip(), invoice)
     if not reason:
         raise ValidationError('Укажите причину отмены.')
 
-    for line in invoice.lines.order_by('pk'):
+    invoice_lines = list(invoice.lines.order_by('pk'))
+    require_warehouse_access(actor, invoice.warehouse_id, *{line.warehouse_id for line in invoice_lines}, write=True)
+    for line in invoice_lines:
         line.cancel(actor=actor, reason=reason, allow_invoice=True)
     invoice.cancelled_at = timezone.now()
     invoice.cancelled_by_name = actor.get_username()

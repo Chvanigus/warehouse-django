@@ -7,14 +7,17 @@ from django.db.models.functions import ExtractMonth, ExtractYear
 from django.utils import timezone
 
 from spares.models import Receipt, WriteOff
+from spares.warehouse_access import filter_warehouse_queryset
 
 
 ZERO = Decimal('0.00')
 
 
-def _annual_report(model, amount_field, *, year=None, company=None, warehouse=None):
+def _annual_report(model, amount_field, *, year=None, company=None, warehouse=None, user=None):
     """Суммировать проведённые операции по месяцам и годам, заполнив пустые месяцы нулями."""
     operations = model.objects.filter(cancelled_at__isnull=True, date__lte=timezone.localdate())
+    if user is not None:
+        operations = filter_warehouse_queryset(operations, user)
     if year is not None:
         operations = operations.filter(date__year=year)
     if company is not None:

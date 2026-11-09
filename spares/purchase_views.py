@@ -8,9 +8,12 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .purchase_xlsx import make_purchase_workbook
 from .report_forms import StockGroupFilterForm
 from .threshold_models import StockMinimum
+from .warehouse_access import filter_warehouse_queryset, scope_form
 
 
 class PurchaseListMixin(LoginRequiredMixin, PermissionRequiredMixin):
@@ -20,7 +23,7 @@ class PurchaseListMixin(LoginRequiredMixin, PermissionRequiredMixin):
     @cached_property
     def filters(self):
         """Создаёт фильтры склада, фирмы и запчасти из параметров запроса."""
-        return StockGroupFilterForm(self.request.GET or None)
+        return scope_form(StockGroupFilterForm(self.request.GET or None), self.request.user)
 
     def get_queryset(self):
         """Вычисляет округлённый дефицит и сортирует позиции по складу и названию."""
@@ -33,14 +36,13 @@ class PurchaseListMixin(LoginRequiredMixin, PermissionRequiredMixin):
             .select_related('spare', 'company', 'warehouse', 'measure')
             .order_by('warehouse__name', 'warehouse_id', 'spare__name', 'company__name', 'pk')
         )
-        return self.filters.filter_groups(shortages)
+        return self.filters.filter_groups(filter_warehouse_queryset(shortages, self.request.user))
 
 
-class PurchaseListView(PurchaseListMixin, ListView):
+class PurchaseListView(BoundedPaginationMixin, PurchaseListMixin, ListView):
     """Показывает закупки постранично с возможностью фильтрации."""
     template_name = 'spares/purchases/list.html'
     context_object_name = 'shortages'
-    paginate_by = 30
 
     def get_context_data(self, **kwargs):
         """Передаёт текущие фильтры в шаблон списка закупок."""

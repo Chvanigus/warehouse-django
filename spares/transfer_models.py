@@ -11,7 +11,8 @@ from django.utils import timezone
 from .database_lock import lock_warehouse_writes
 from .mixins import CompanyMixin, MeasureMixin, PriceMixin, SpareMixin
 from .models import Stock, Warehouses
-from .validators import require_operation_actor, validate_posting_date
+from .validators import load_operation_actor, require_operation_actor, validate_posting_date
+from .warehouse_access import require_warehouse_access
 
 
 class StockTransfer(CompanyMixin, SpareMixin, MeasureMixin, PriceMixin):
@@ -103,11 +104,13 @@ def post_transfer(*, source, destination, quantity, date, actor, note=''):
     using = router.db_for_write(Stock, instance=source)
     with transaction.atomic(using=using):
         lock_warehouse_writes(using)
+        actor = load_operation_actor(actor, 'Для проведения перемещения нужен действующий автор.')
         stocks = Stock.objects.using(using).select_for_update()
         try:
             source = stocks.get(pk=source.pk)
         except Stock.DoesNotExist as error:
             raise ValidationError('Исходный остаток больше не существует.') from error
+        require_warehouse_access(actor, source.warehouse_id, destination.pk, write=True)
         if source.warehouse_id == destination.pk:
             raise ValidationError('Выберите другой склад назначения.')
         if not Warehouses.objects.using(using).filter(pk=destination.pk).exists():
@@ -138,10 +141,12 @@ def cancel_transfer(transfer, *, actor, reason):
     using = router.db_for_write(StockTransfer, instance=transfer)
     with transaction.atomic(using=using):
         lock_warehouse_writes(using)
+        actor = load_operation_actor(actor, 'Для отмены нужен действующий автор.')
         try:
             transfer = StockTransfer.objects.using(using).select_for_update().get(pk=transfer.pk)
         except StockTransfer.DoesNotExist as error:
             raise ValidationError('Документ отсутствует.') from error
+        require_warehouse_access(actor, transfer.from_warehouse_id, transfer.to_warehouse_id, write=True)
         if transfer.cancelled_at is not None:
             raise ValidationError('Документ уже отменён.')
 

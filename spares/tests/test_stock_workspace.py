@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spares.models import Company, MeasureMeasurement, Spares, Stock, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class StockWorkspaceTests(TestCase):
@@ -28,6 +29,8 @@ class StockWorkspaceTests(TestCase):
         cls.other_company = Company.objects.create(name='Вторая фирма')
         cls.warehouse = Warehouses.objects.create(name='Основной склад')
         cls.other_warehouse = Warehouses.objects.create(name='Запасной склад')
+        assign_warehouses(cls.reader, cls.warehouse, cls.other_warehouse)
+        assign_warehouses(cls.operator, cls.warehouse, cls.other_warehouse)
         measure = MeasureMeasurement.objects.create(name='шт.')
         spare = Spares.objects.create(name='Фильтр [A] ФЛТ')
         cls.match = Stock.objects.create(

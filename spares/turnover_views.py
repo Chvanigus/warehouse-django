@@ -6,9 +6,12 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .turnover_data import TurnoverReport
 from .turnover_forms import TurnoverFilterForm
 from .turnover_xlsx import turnover_workbook
+from .warehouse_access import scope_form
 
 
 class TurnoverMixin(LoginRequiredMixin, PermissionRequiredMixin):
@@ -19,7 +22,7 @@ class TurnoverMixin(LoginRequiredMixin, PermissionRequiredMixin):
     @cached_property
     def form(self):
         """Разбирает параметры GET, сохраняя начальный период для пустого запроса."""
-        return TurnoverFilterForm(self.request.GET or None)
+        return scope_form(TurnoverFilterForm(self.request.GET or None), self.request.user)
 
     @cached_property
     def filters(self):
@@ -29,15 +32,14 @@ class TurnoverMixin(LoginRequiredMixin, PermissionRequiredMixin):
     @cached_property
     def report(self):
         """Создаёт запрос отчёта только после проверки фильтров."""
-        return TurnoverReport(self.filters) if self.filters is not None else None
+        return TurnoverReport(self.filters, user=self.request.user) if self.filters is not None else None
 
 
-class TurnoverView(TurnoverMixin, ListView):
+class TurnoverView(BoundedPaginationMixin, TurnoverMixin, ListView):
     """Показывает выбранный оборот, денежные итоги и постраничную таблицу."""
 
     template_name = 'spares/turnover.html'
     context_object_name = 'rows'
-    paginate_by = 30
 
     def get_queryset(self):
         """Передаёт пагинатору ключи позиций, которые можно ограничить в SQL."""

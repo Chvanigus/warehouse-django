@@ -4,9 +4,11 @@ from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.urls import reverse
 
 from .inventory_sheet_services import MAX_SHEET_LINES
 from .models import Stock, Warehouses
+from .choice_widgets import RemoteChoiceSelect
 
 
 class WarehouseSelectionForm(forms.Form):
@@ -29,16 +31,17 @@ class InventorySheetForm(WarehouseSelectionForm):
 
 class InventorySheetLineForm(forms.Form):
     """Принимает позицию склада и фактическое количество по пересчёту."""
-    stock = forms.ModelChoiceField(label='Позиция на складе', queryset=Stock.objects.none())
+    stock = forms.ModelChoiceField(label='Позиция на складе', queryset=Stock.objects.none(), widget=RemoteChoiceSelect('inventory_stock'))
     counted_quantity = forms.DecimalField(
         label='Количество по факту', min_value=Decimal('0.00'), max_digits=15, decimal_places=2,
     )
 
-    def __init__(self, *args, stocks, choices, **kwargs):
+    def __init__(self, *args, stocks, choices=None, warehouse=None, **kwargs):
         """Ограничивает выбор позициями указанного склада и задаёт подписи вариантов."""
         super().__init__(*args, **kwargs)
         self.fields['stock'].queryset = stocks
-        self.fields['stock'].choices = choices
+        if warehouse is not None:
+            self.fields['stock'].widget.attrs['data-lookup-url'] = reverse('lookups:inventory_stock', query={'warehouse': warehouse})
 
 
 class BaseInventorySheetFormSet(forms.BaseFormSet):

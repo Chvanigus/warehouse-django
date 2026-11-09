@@ -94,16 +94,6 @@
       <p class="workspace-panel muted-copy p-4">Минимальные остатки ещё не заданы.</p>
     {% endif %}
 
-    {% if is_paginated %}
-      <nav class="d-flex gap-3 align-items-center mt-3" aria-label="Страницы минимальных остатков">
-        {% if page_obj.has_previous %}
-          <a href="{% querystring page=page_obj.previous_page_number %}">Назад</a>
-        {% endif %}
-        <span>Страница {{ page_obj.number }} из {{ paginator.num_pages }}</span>
-        {% if page_obj.has_next %}
-          <a href="{% querystring page=page_obj.next_page_number %}">Вперёд</a>
-        {% endif %}
-      </nav>
-    {% endif %}
+    {% include 'spares/journal_pagination.html' %}
   </main>
 {% endblock %}

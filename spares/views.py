@@ -11,6 +11,7 @@ from django.views.generic import ListView, TemplateView
 from spares.context_processors.income_outcome_report import get_income_report, get_outcome_report
 from spares.inventory_sheet_models import InventorySheet
 from spares.models import Receipt, Stock, WriteOff
+from spares.pagination import BoundedPaginationMixin
 from spares.request_models import StockRequest
 from spares.report_forms import (
     AnnualReportFilterForm,
@@ -20,6 +21,7 @@ from spares.report_forms import (
     TrailersReportForm,
 )
 from spares.threshold_models import StockMinimum
+from spares.warehouse_access import WarehouseScopedViewMixin, accessible_warehouses, filter_warehouse_queryset, has_global_warehouse_access, scope_form
 
 
 class WarehouseMainView(LoginRequiredMixin, TemplateView):
@@ -33,23 +35,24 @@ class WarehouseMainView(LoginRequiredMixin, TemplateView):
         today = timezone.localdate()
         month_start = today.replace(day=1)
         context['today'] = today
+        context['warehouse_scope_missing'] = not has_global_warehouse_access(user) and not accessible_warehouses(user).exists()
         if user.has_perm('spares.view_stockrequest'):
-            pending = StockRequest.objects.filter(status=StockRequest.Status.PENDING)
-            if not user.has_perm('spares.approve_stockrequest'):
+            pending = filter_warehouse_queryset(StockRequest.objects.filter(status=StockRequest.Status.PENDING), user)
+            if not has_global_warehouse_access(user) and not user.has_perm('spares.approve_stockrequest'):
                 pending = pending.filter(created_by=user)
             context['pending_stock_requests'] = pending.count()
         if user.has_perms(('spares.view_inventorysheet', 'spares.approve_inventorysheet')):
-            context['pending_inventory_sheets'] = InventorySheet.objects.filter(
+            context['pending_inventory_sheets'] = filter_warehouse_queryset(InventorySheet.objects.filter(
                 status=InventorySheet.Status.PENDING,
-            ).count()
+            ), user).count()
         if user.has_perm('spares.view_stock'):
-            context['stock_summary'] = Stock.objects.aggregate(
+            context['stock_summary'] = filter_warehouse_queryset(Stock.objects.all(), user).aggregate(
                 positions=Count('pk', filter=Q(actual_balance__gt=0)),
                 discrepancies=Count('pk', filter=Q(discrepancy=True)),
             )
         for model, name in ((Receipt, 'receipt'), (WriteOff, 'writeoff')):
             if user.has_perm(f'spares.view_{name}'):
-                entries = model.objects.filter(date__lte=today, cancelled_at__isnull=True)
+                entries = filter_warehouse_queryset(model.objects.filter(date__lte=today, cancelled_at__isnull=True), user)
                 context[f'{name}_count'] = entries.filter(date__gte=month_start).count()
                 context[f'recent_{name}s'] = entries.select_related('spare', 'warehouse', 'measure').order_by(
                     '-date', '-pk',
@@ -57,24 +60,24 @@ class WarehouseMainView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class WarehouseReportMixin(LoginRequiredMixin, PermissionRequiredMixin):
+class WarehouseReportMixin(WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Проверяет вход и право просмотра отчёта и задаёт ключ выдачи в шаблоне."""
     context_object_name = 'report_data'
 
 
-class FilteredReportView(WarehouseReportMixin, ListView):
+class FilteredReportView(BoundedPaginationMixin, WarehouseReportMixin, ListView):
     """Строит отчёт по проведённым документам за выбранный период."""
     @cached_property
     def form(self):
         """Создаёт форму периода и объекта отчёта из параметров GET."""
-        return self.form_class(self.request.GET or None)
+        return scope_form(self.form_class(self.request.GET or None), self.request.user)
 
     def get_queryset(self):
         """Возвращает неотменённые документы по объекту и включительному диапазону дат."""
         if not self.form.is_valid():
             return self.model.objects.none()
         data = self.form.cleaned_data
-        return (
+        return filter_warehouse_queryset((
             self.model.objects.filter(
                 date__range=data['date_range'],
                 date__lte=timezone.localdate(),
@@ -83,7 +86,7 @@ class FilteredReportView(WarehouseReportMixin, ListView):
             )
             .select_related(*self.related_fields)
             .order_by('-date', '-pk')
-        )
+        ), self.request.user)
 
     def get_context_data(self, **kwargs):
         """Передаёт фильтры, выбранный объект, период и итоги отобранных документов."""
@@ -145,24 +148,34 @@ class ContractorReportView(FilteredReportView):
     related_fields = ('contractor', 'spare', 'measure', 'company', 'warehouse')
 
 
-class StockReportView(WarehouseReportMixin, ListView):
+class StockReportView(BoundedPaginationMixin, WarehouseReportMixin, ListView):
     """Показывает текущие остатки, расхождения и количество позиций к пополнению."""
     model = Stock
-    queryset = Stock.objects.select_related('spare', 'measure', 'company', 'warehouse').order_by('spare__name', 'pk')
+    queryset = Stock.objects.select_related('spare__category', 'measure', 'company', 'warehouse').order_by('spare__name', 'pk')
     permission_required = 'spares.view_stock'
     template_name = 'spares/stock_report.html'
+    sort_fields = {
+        'name': ('spare__name', 'pk'),
+        '-name': ('-spare__name', 'pk'),
+        'balance': ('actual_balance', 'spare__name', 'pk'),
+        '-balance': ('-actual_balance', 'spare__name', 'pk'),
+        'price': ('price', 'spare__name', 'pk'),
+        '-price': ('-price', 'spare__name', 'pk'),
+        'warehouse': ('warehouse__name', 'spare__name', 'pk'),
+    }
 
     @cached_property
     def form(self):
         """Создаёт форму фильтрации складских остатков."""
-        return StockFilterForm(self.request.GET or None)
+        return scope_form(StockFilterForm(self.request.GET or None), self.request.user)
 
     def get_queryset(self):
         """Отбирает остатки по фильтрам склада и при необходимости только с расхождениями."""
         queryset = self.form.filter_groups(super().get_queryset())
         if self.form.is_valid() and self.form.cleaned_data['discrepancy']:
             queryset = queryset.filter(inventory__isnull=False, discrepancy=True)
-        return queryset
+        sort = getattr(self.form, 'cleaned_data', {}).get('sort') or 'name'
+        return queryset.order_by(*self.sort_fields.get(sort, self.sort_fields['name']))
 
     def get_context_data(self, **kwargs):
         """Считает позиции, расхождения, отсутствие остатков и доступные данные пополнения."""
@@ -174,7 +187,7 @@ class StockReportView(WarehouseReportMixin, ListView):
             unavailable=Count('pk', filter=Q(actual_balance__lte=0)),
         )
         if self.request.user.has_perm('spares.view_stockminimum'):
-            rules = self.form.filter_groups(StockMinimum.objects.with_available())
+            rules = self.form.filter_groups(filter_warehouse_queryset(StockMinimum.objects.with_available(), self.request.user))
             context['replenishment_count'] = rules.below_minimum().count()
         return context
 
@@ -187,13 +200,13 @@ class IncomeOutcomeReportView(WarehouseReportMixin, TemplateView):
     def get_context_data(self, **kwargs):
         """Проверяет область и передаёт месячные и общие суммы прихода и расхода."""
         context = super().get_context_data(**kwargs)
-        form = AnnualReportFilterForm(self.request.GET or None)
+        form = scope_form(AnnualReportFilterForm(self.request.GET or None), self.request.user)
         ready = not form.is_bound or form.is_valid()
         context.update(form=form, ready=ready)
         if ready:
             filters = form.cleaned_data if form.is_bound else {}
-            income_report = get_income_report(**filters)
-            outcome_report = get_outcome_report(**filters)
+            income_report = get_income_report(user=self.request.user, **filters)
+            outcome_report = get_outcome_report(user=self.request.user, **filters)
             context.update(
                 income_report=income_report,
                 outcome_report=outcome_report,

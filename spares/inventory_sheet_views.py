@@ -9,6 +9,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 from django.views.generic import DetailView, ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .inventory_sheet_forms import (
     InventorySheetForm,
     InventorySheetFormSet,
@@ -19,6 +21,7 @@ from .inventory_sheet_models import InventorySheet, InventorySheetLine
 from .inventory_sheet_services import review_inventory_sheet, submit_inventory_sheet
 from .models import Stock
 from .stock_adjustments import stock_version
+from .warehouse_access import filter_warehouse_queryset, has_global_warehouse_access, is_director, scope_form
 
 
 SNAPSHOT_SALT = 'spares.inventory-sheet.snapshot.v1'
@@ -26,17 +29,17 @@ SNAPSHOT_SALT = 'spares.inventory-sheet.snapshot.v1'
 
 def visible_sheets(queryset, user):
     """Показывает незавершённые ведомости только автору и проверяющим."""
-    if user.has_perm('spares.approve_inventorysheet'):
+    queryset = filter_warehouse_queryset(queryset, user)
+    if has_global_warehouse_access(user) or user.has_perm('spares.approve_inventorysheet'):
         return queryset
     return queryset.filter(Q(status=InventorySheet.Status.APPROVED) | Q(created_by=user))
 
 
-class InventorySheetListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+class InventorySheetListView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """Показывает список ведомостей с количеством позиций и состоянием проверки."""
     permission_required = 'spares.view_inventorysheet'
     template_name = 'spares/inventory_sheets/list.html'
     context_object_name = 'sheets'
-    paginate_by = 30
     queryset = InventorySheet.objects.select_related('warehouse').annotate(
         line_count=Count('lines'),
     ).order_by('-created_at', '-pk')
@@ -70,12 +73,12 @@ class InventorySheetAddView(LoginRequiredMixin, PermissionRequiredMixin, View):
     def line_forms(self, stocks, options, data=None):
         """Строит набор строк ведомости с ограниченным списком остатков."""
         return InventorySheetFormSet(data, form_kwargs={
-            'stocks': stocks, 'choices': [('', 'Выберите позицию'), *((stock.pk, str(stock)) for stock in options)],
+            'stocks': stocks, 'warehouse': options[0].warehouse_id if options else None,
         })
 
     def get(self, request):
         """Открывает выбор склада или форму с подписанным снимком остатков."""
-        chooser = WarehouseSelectionForm(request.GET or None, auto_id='choose_%s')
+        chooser = scope_form(WarehouseSelectionForm(request.GET or None, auto_id='choose_%s'), request.user)
         if not chooser.is_valid():
             return render(request, self.template_name, {'chooser': chooser})
         warehouse = chooser.cleaned_data['warehouse']
@@ -94,7 +97,7 @@ class InventorySheetAddView(LoginRequiredMixin, PermissionRequiredMixin, View):
 
     def post(self, request):
         """Проверяет автора, снимок и строки, затем сохраняет ведомость через сервис."""
-        chooser = WarehouseSelectionForm(request.POST, auto_id='choose_%s')
+        chooser = scope_form(WarehouseSelectionForm(request.POST, auto_id='choose_%s'), request.user)
         form = InventorySheetForm(request.POST)
         if not chooser.is_valid():
             return render(request, self.template_name, {'chooser': chooser})
@@ -141,6 +144,7 @@ def can_review(user, sheet):
         sheet.status == InventorySheet.Status.PENDING
         and sheet.created_by_id != user.pk
         and user.has_perm('spares.approve_inventorysheet')
+        and not is_director(user)
     )
 
 
@@ -167,7 +171,7 @@ class InventorySheetReviewView(LoginRequiredMixin, PermissionRequiredMixin, View
 
     def post(self, request, pk):
         """Передаёт решение в сервис и показывает результат либо ошибки проверки."""
-        sheet = get_object_or_404(sheet_details(), pk=pk)
+        sheet = get_object_or_404(filter_warehouse_queryset(sheet_details(), request.user), pk=pk)
         form = InventorySheetReviewForm(request.POST)
         if form.is_valid():
             approve = form.cleaned_data['decision'] == 'approve'

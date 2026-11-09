@@ -16,6 +16,8 @@ from django.utils.functional import cached_property
 from django.views import View
 from django.views.generic import DetailView, ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .forms import JournalFilterForm
 from .invoice_forms import InvoiceCancelForm, InvoiceHeaderForm, InvoiceLineForm, InvoiceLineFormSet, InvoiceUploadForm
 from .invoice_models import ReceiptInvoice
@@ -27,6 +29,7 @@ from .permission_views import require_current_permissions
 from .request_models import StockRequest
 from .request_operations import serialize_form_data
 from .request_services import submit_stock_request
+from .warehouse_access import WarehouseScopedViewMixin, filter_warehouse_queryset, scope_form
 
 
 HEADER_FIELDS = tuple(InvoiceHeaderForm.base_fields)
@@ -49,7 +52,7 @@ def _header_values(form):
     return {name: form.cleaned_data[name] for name in HEADER_FIELDS}
 
 
-class InvoicePermissionMixin(LoginRequiredMixin, PermissionRequiredMixin):
+class InvoicePermissionMixin(WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Подключает проверку прав и общий сценарий подачи накладной."""
     def redirect_after_posting(self, invoice_id):
         """Открывает проведённую накладную или главную страницу согласно правам."""
@@ -90,12 +93,11 @@ class InvoicePermissionMixin(LoginRequiredMixin, PermissionRequiredMixin):
         return None
 
 
-class InvoiceListView(InvoicePermissionMixin, ListView):
+class InvoiceListView(BoundedPaginationMixin, InvoicePermissionMixin, ListView):
     """Выводит накладные с числом строк и итоговой суммой."""
     permission_required = 'spares.view_receipt'
     template_name = 'spares/invoices/list.html'
     context_object_name = 'invoices'
-    paginate_by = 30
     queryset = ReceiptInvoice.objects.select_related('company', 'contractor', 'warehouse').annotate(
         line_count=Count('lines'), total=Sum('lines__amount'),
     ).order_by('-date', '-pk')
@@ -131,11 +133,11 @@ class InvoiceAddView(InvoicePermissionMixin, View):
 
     def get(self, request):
         """Открывает пустые формы реквизитов и строк накладной."""
-        return render(request, self.template_name, {'form': InvoiceHeaderForm(), 'lines': InvoiceLineFormSet()})
+        return render(request, self.template_name, {'form': scope_form(InvoiceHeaderForm(), request.user), 'lines': InvoiceLineFormSet()})
 
     def post(self, request):
         """Проверяет реквизиты и строки, затем подаёт накладную."""
-        form, lines = InvoiceHeaderForm(request.POST), InvoiceLineFormSet(request.POST)
+        form, lines = scope_form(InvoiceHeaderForm(request.POST), request.user), InvoiceLineFormSet(request.POST)
         header_valid = form.is_valid()
         lines_valid = lines.is_valid()
         if header_valid and lines_valid:
@@ -152,14 +154,14 @@ class InvoiceUploadView(InvoicePermissionMixin, View):
 
     def get(self, request):
         """Открывает форму реквизитов и выбора XLSX-файла."""
-        return render(request, self.template_name, {'form': InvoiceUploadForm()})
+        return render(request, self.template_name, {'form': scope_form(InvoiceUploadForm(), request.user)})
 
     def post(self, request):
         """Читает строки файла или передаёт запрос на подтверждение предпросмотра."""
         if 'confirmation' in request.POST:
             return self.confirm(request)
 
-        form = InvoiceUploadForm(request.POST, request.FILES)
+        form = scope_form(InvoiceUploadForm(request.POST, request.FILES), request.user)
         if form.is_valid():
             try:
                 lines = read_invoice_workbook(form.cleaned_data['workbook'])
@@ -187,7 +189,7 @@ class InvoiceUploadView(InvoicePermissionMixin, View):
             payload = signing.loads(confirmation, salt=PREVIEW_SALT, max_age=PREVIEW_MAX_AGE)
             if payload['user'] != str(request.user.pk):
                 raise signing.BadSignature
-            form = InvoiceHeaderForm(payload['header'])
+            form = scope_form(InvoiceHeaderForm(payload['header']), request.user)
             lines = [InvoiceLineForm(line) for line in payload['lines']]
         except (signing.BadSignature, ValueError, KeyError, TypeError):
             messages.error(request, 'Предпросмотр недействителен. Загрузите файл заново.')
@@ -227,14 +229,14 @@ class InvoiceCancelView(InvoicePermissionMixin, View):
 
     def get(self, request, pk):
         """Показывает накладную и пустую форму причины отмены."""
-        invoice = get_object_or_404(ReceiptInvoice, pk=pk)
+        invoice = get_object_or_404(filter_warehouse_queryset(ReceiptInvoice.objects.all(), request.user), pk=pk)
         return render(request, self.template_name, {'invoice': invoice, 'form': InvoiceCancelForm()})
 
     @transaction.atomic
     def post(self, request, pk):
         """Передаёт отмену в сервис и отображает результат либо ошибку."""
         require_current_permissions(self)
-        invoice = get_object_or_404(ReceiptInvoice, pk=pk)
+        invoice = get_object_or_404(filter_warehouse_queryset(ReceiptInvoice.objects.all(), request.user), pk=pk)
         form = InvoiceCancelForm(request.POST)
         if form.is_valid():
             try:

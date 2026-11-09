@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from spares.context_processors.income_outcome_report import get_income_report
 from spares.models import Company, Contractors, InventoryCount, Receipt, Spares, Stock, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class DatedInventoryTests(TestCase):
@@ -25,6 +26,7 @@ class DatedInventoryTests(TestCase):
         cls.spare = Spares.objects.create(name='Фильтр')
         cls.contractor = Contractors.objects.create(name='Поставщик')
         cls.operator = get_user_model().objects.create_user('counter')
+        assign_warehouses(cls.operator, cls.warehouse)
         cls.operator.user_permissions.add(*Permission.objects.filter(
             content_type__app_label='spares',
             codename__in=['add_inventorycount', 'view_inventorycount'],

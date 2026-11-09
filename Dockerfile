@@ -1,7 +1,7 @@
 FROM python:3.13.18-slim-bookworm
 
 LABEL org.opencontainers.image.title="Warehouse Django" \
-    org.opencontainers.image.version="1.0.1" \
+    org.opencontainers.image.version="1.1.0" \
     org.opencontainers.image.source="https://github.com/Chvanigus/warehouse-django"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

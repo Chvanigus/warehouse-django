@@ -15,6 +15,7 @@ from spares.analytics_forms import AnalyticsFilterForm
 from spares.analytics_views import AnalyticsView
 from spares.models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, Warehouses, Workers, WriteOff
 from spares.threshold_models import StockMinimum
+from spares.tests.scopes import assign_warehouses
 
 
 class AnalyticsFilterTests(SimpleTestCase):
@@ -56,6 +57,7 @@ class AnalyticsViewTests(TestCase):
         cls.company = Company.objects.create(name='Первый автопарк')
         cls.warehouse = Warehouses.objects.create(name='Основной склад')
         cls.other_warehouse = Warehouses.objects.create(name='Внешний склад')
+        assign_warehouses(cls.reader, cls.warehouse, cls.other_warehouse)
         cls.other_company = Company.objects.create(name='Второй автопарк')
         cls.part = Spares.objects.create(name='Смазка', sku='GREASE-001')
         cls.pieces = MeasureMeasurement.objects.create(name='шт.')

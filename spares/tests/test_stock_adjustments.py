@@ -13,6 +13,7 @@ from spares.models import (
     Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, StockAdjustment, Warehouses, Workers, WriteOff,
 )
 from spares.stock_adjustments import save_manual_stock
+from spares.tests.scopes import assign_warehouses
 
 
 class StockAdjustmentServiceTests(TestCase):
@@ -29,6 +30,7 @@ class StockAdjustmentServiceTests(TestCase):
             'measure': MeasureMeasurement.objects.create(name='шт.'),
             'price': Decimal('12.50'),
         }
+        assign_warehouses(cls.actor, cls.key['warehouse'])
 
     def test_records_opening_and_correction_with_actor_and_position_snapshots(self):
         """Проверяет аудит начального остатка и исправления со снимками автора и позиции."""

@@ -1,0 +1,76 @@
+{% if user.is_authenticated %}
+  <header class="warehouse-mobile-bar d-lg-none" data-bs-theme="dark">
+    <a class="warehouse-brand" href="{% url 'spares:warehouse_main' %}"><span class="brand-mark">{% include 'include/icon.html' with name='box' only %}</span>Склад запчастей</a>
+    <button class="btn btn-outline-light btn-sm" type="button" data-bs-toggle="offcanvas" data-bs-target="#warehouse-nav" aria-controls="warehouse-nav" aria-label="Открыть главное меню">☰ Меню</button>
+  </header>
+  <aside class="offcanvas-lg offcanvas-start warehouse-sidebar" tabindex="-1" id="warehouse-nav" aria-labelledby="warehouse-nav-title" data-bs-theme="dark">
+    <div class="offcanvas-header">
+      <h2 class="offcanvas-title h6" id="warehouse-nav-title">Склад запчастей</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#warehouse-nav" aria-label="Закрыть меню"></button>
+    </div>
+    <div class="sidebar-body">
+      <a class="warehouse-brand sidebar-brand" href="{% url 'spares:warehouse_main' %}"><span class="brand-mark">{% include 'include/icon.html' with name='box' only %}</span><span>Склад запчастей</span></a>
+      {% with route=request.resolver_match.url_name section=request.resolver_match.namespace %}
+        <nav aria-label="Главное меню" class="sidebar-navigation">
+          <p class="sidebar-section">Рабочее место</p>
+          <a class="sidebar-link{% if route == 'warehouse_main' %} active{% endif %}" href="{% url 'spares:warehouse_main' %}"{% if route == 'warehouse_main' %} aria-current="page"{% endif %}>Обзор</a>
+          {% if perms.spares.view_stockrequest %}
+            <a class="sidebar-link{% if section == 'stock_requests' %} active{% endif %}" href="{% url 'stock_requests:list' %}{% if perms.spares.approve_stockrequest %}?status=pending{% endif %}"{% if section == 'stock_requests' %} aria-current="page"{% endif %}>{% if perms.spares.approve_stockrequest %}На проверку{% else %}Мои заявки{% endif %}</a>
+          {% endif %}
+          {% if perms.spares.view_stock %}
+            <a class="sidebar-link{% if route == 'stock_report' or route == 'stock_card' or route == 'stock-edit' or route == 'stock-add' %} active{% endif %}" href="{% url 'spares:stock_report' %}"{% if route == 'stock_report' or route == 'stock_card' or route == 'stock-edit' or route == 'stock-add' %} aria-current="page"{% endif %}>Остатки</a>
+          {% endif %}
+          {% if perms.spares.view_receipt %}
+            <a class="sidebar-link{% if section == 'invoices' or section == 'operations' and 'receipt' in route %} active{% endif %}" href="{% url 'operations:receipts' %}"{% if section == 'invoices' or section == 'operations' and 'receipt' in route %} aria-current="page"{% endif %}>Приход</a>
+          {% endif %}
+          {% if perms.spares.view_writeoff %}
+            <a class="sidebar-link{% if section == 'operations' and 'writeoff' in route %} active{% endif %}" href="{% url 'operations:writeoffs' %}"{% if section == 'operations' and 'writeoff' in route %} aria-current="page"{% endif %}>Расход</a>
+          {% endif %}
+          {% if perms.spares.view_stocktransfer %}
+            <a class="sidebar-link{% if section == 'transfers' %} active{% endif %}" href="{% url 'transfers:list' %}"{% if section == 'transfers' %} aria-current="page"{% endif %}>Перемещения</a>
+          {% elif perms.spares.view_movement %}
+            <a class="sidebar-link{% if route == 'movements' %} active{% endif %}" href="{% url 'operations:movements' %}"{% if route == 'movements' %} aria-current="page"{% endif %}>Перемещения</a>
+          {% endif %}
+          {% if perms.spares.view_inventorysheet %}
+            <a class="sidebar-link{% if section == 'inventory_sheets' %} active{% endif %}" href="{% url 'inventory_sheets:list' %}"{% if section == 'inventory_sheets' %} aria-current="page"{% endif %}>Ведомости пересчёта</a>
+          {% endif %}
+          {% if perms.spares.view_inventorycount %}
+            <a class="sidebar-link{% if section == 'inventory' %} active{% endif %}" href="{% url 'inventory:list' %}"{% if section == 'inventory' %} aria-current="page"{% endif %}>Инвентаризация</a>
+          {% endif %}
+          {% if perms.spares.view_stockadjustment %}
+            <a class="sidebar-link{% if route == 'stock_adjustments' %} active{% endif %}" href="{% url 'spares:stock_adjustments' %}"{% if route == 'stock_adjustments' %} aria-current="page"{% endif %}>Корректировки</a>
+          {% endif %}
+          <p class="sidebar-section">Данные и отчёты</p>
+          {% if perms.spares.view_spares or perms.spares.view_stock %}<a class="sidebar-link{% if route == 'data_quality' %} active{% endif %}" href="{% url 'spares:data_quality' %}"{% if route == 'data_quality' %} aria-current="page"{% endif %}>Качество данных</a>{% endif %}
+          {% if perms.spares.view_receipt or perms.spares.view_writeoff or perms.spares.view_stock %}
+            <a class="sidebar-link{% if route == 'analytics' or route == 'turnover' or 'report' in route and route != 'stock_report' %} active{% endif %}" href="{% url 'spares:analytics' %}"{% if route == 'analytics' or route == 'turnover' or 'report' in route and route != 'stock_report' %} aria-current="page"{% endif %}>Аналитика и отчёты</a>
+          {% endif %}
+          {% if perms.spares.view_stockminimum %}
+            <a class="sidebar-link{% if section == 'catalog' and route == 'minimums' %} active{% endif %}" href="{% url 'catalog:minimums' %}"{% if section == 'catalog' and route == 'minimums' %} aria-current="page"{% endif %}>Минимальные остатки</a>
+            {% if perms.spares.view_stock %}<a class="sidebar-link{% if section == 'purchases' %} active{% endif %}" href="{% url 'purchases:list' %}"{% if section == 'purchases' %} aria-current="page"{% endif %}>Список закупок</a>{% endif %}
+          {% endif %}
+          <a class="sidebar-link{% if section == 'catalog' and route != 'minimums' and route != 'stock-edit' and route != 'stock-add' %} active{% endif %}" href="{% url 'catalog:index' %}"{% if section == 'catalog' and route != 'minimums' and route != 'stock-edit' and route != 'stock-add' %} aria-current="page"{% endif %}>Справочники</a>
+          {% if perms.spares.manage_warehouse_users %}
+            <p class="sidebar-section">Управление</p>
+            <a class="sidebar-link{% if section == 'warehouse_admin' and 'group' not in route %} active{% endif %}" href="{% url 'warehouse_admin:users' %}"{% if section == 'warehouse_admin' and 'group' not in route %} aria-current="page"{% endif %}>Пользователи</a>
+            <a class="sidebar-link{% if section == 'warehouse_admin' and 'group' in route %} active{% endif %}" href="{% url 'warehouse_admin:groups' %}"{% if section == 'warehouse_admin' and 'group' in route %} aria-current="page"{% endif %}>Группы складов</a>
+          {% endif %}
+        </nav>
+      {% endwith %}
+      <div class="sidebar-account">
+        <div class="account-identity">
+          <span class="account-name" title="{{ user.get_username }}">{{ user.get_short_name|default:user.get_username }}</span>
+          {% if warehouse_role_label %}<span class="account-role">{{ warehouse_role_label }}</span>
+          {% elif user.is_superuser %}<span class="account-role">Суперпользователь</span>
+          {% elif perms.spares.manage_warehouse_users %}<span class="account-role">Администратор</span>
+          {% elif perms.spares.approve_stockrequest %}<span class="account-role">Проверяющий</span>
+          {% elif perms.spares.add_stockrequest %}<span class="account-role">Оператор</span>{% endif %}
+          <a class="account-role mt-1" href="{% url 'spares:password_change' %}">Сменить пароль</a>
+        </div>
+        <form method="post" action="{% url 'spares:logout' %}">{% csrf_token %}<button class="btn btn-outline-light btn-sm" type="submit">Выйти</button></form>
+      </div>
+    </div>
+  </aside>
+{% else %}
+  <header class="warehouse-public-header"><div class="workspace"><a class="warehouse-brand" href="{% url 'spares:warehouse_main' %}"><span class="brand-mark">{% include 'include/icon.html' with name='box' only %}</span>Склад запчастей</a></div></header>
+{% endif %}

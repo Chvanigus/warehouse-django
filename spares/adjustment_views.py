@@ -4,6 +4,9 @@ from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.utils.functional import cached_property
 from django.views.generic import ListView
+from .warehouse_access import WarehouseScopedViewMixin
+
+from .pagination import BoundedPaginationMixin
 
 from .forms import StockJournalFilterForm
 from .models import StockAdjustment
@@ -16,13 +19,12 @@ class AdjustmentFilterForm(StockJournalFilterForm):
     )
 
 
-class StockAdjustmentListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+class StockAdjustmentListView(BoundedPaginationMixin, WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """Показывает только доступный пользователю журнал с постраничным выводом."""
     model = StockAdjustment
     permission_required = 'spares.view_stockadjustment'
     template_name = 'spares/adjustments/list.html'
     context_object_name = 'entries'
-    paginate_by = 30
 
     @cached_property
     def filters(self):

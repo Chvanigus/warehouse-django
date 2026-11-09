@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spares.models import Company, Spares, Stock, StockAdjustment, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class AdjustmentJournalTests(TestCase):
@@ -29,6 +30,8 @@ class AdjustmentJournalTests(TestCase):
         ))
         company = Company.objects.create(name='Фирма')
         warehouse = Warehouses.objects.create(name='Основной')
+        for actor in (cls.reader, cls.reviewer, cls.author):
+            assign_warehouses(actor, warehouse)
         cls.stock = Stock.objects.create(
             company=company, warehouse=warehouse, spare=Spares.objects.create(name='Фильтр'),
         )

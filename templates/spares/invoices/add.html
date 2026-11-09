@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}Новая накладная{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/operations.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/operations.css' %}">{{ lines.media.css }}{% endblock %}
 
 {% block content %}
   <main class="workspace operation-workspace">
@@ -49,5 +49,6 @@
 {% endblock %}
 
 {% block extra_javascript %}
+  {{ lines.media.js }}
   <script src="{% static 'js/pages/formset-lines.js' %}"></script>
 {% endblock %}

@@ -49,7 +49,7 @@
             {% endfor %}
           </tbody>
         </table>
-        {% if is_paginated %}{% include 'spares/journal_pagination.html' with pagination_label='Страницы заявок' %}{% endif %}
+        {% if page_obj %}{% include 'spares/journal_pagination.html' with pagination_label='Страницы заявок' %}{% endif %}
       </div>
     {% else %}
       <p class="workspace-panel p-4">Заявок с выбранным статусом пока нет.</p>

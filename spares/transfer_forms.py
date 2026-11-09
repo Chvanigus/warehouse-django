@@ -6,6 +6,7 @@ from django import forms
 from django.utils import timezone
 
 from .models import Stock, Warehouses
+from .choice_widgets import RemoteChoiceSelect
 from .validators import validate_posting_date
 
 
@@ -16,6 +17,7 @@ class TransferForm(forms.Form):
             'spare', 'warehouse', 'company', 'measure',
         ).order_by('spare__name', 'warehouse__name', 'company__name', 'price', 'pk'),
         label='Исходная позиция',
+        widget=RemoteChoiceSelect('stock'),
         help_text='Выберите запчасть с нужного склада. В списке указано доступное количество.',
     )
     destination = forms.ModelChoiceField(

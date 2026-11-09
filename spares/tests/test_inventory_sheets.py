@@ -13,6 +13,7 @@ from spares.inventory_sheet_models import InventorySheet
 from spares.inventory_sheet_services import review_inventory_sheet, submit_inventory_sheet
 from spares.models import Company, InventoryCount, Spares, Stock, StockAdjustment, Warehouses
 from spares.stock_adjustments import record_manual_stock
+from spares.tests.scopes import assign_warehouses
 
 
 class InventorySheetTests(TestCase):
@@ -31,6 +32,8 @@ class InventorySheetTests(TestCase):
         cls.controller = get_user_model().objects.create_user('inventory-controller')
         cls.grant(cls.operator, 'view_inventorysheet', 'add_inventorysheet')
         cls.grant(cls.controller, 'view_inventorysheet', 'approve_inventorysheet', 'view_stockadjustment')
+        assign_warehouses(cls.operator, cls.warehouse)
+        assign_warehouses(cls.controller, cls.warehouse)
 
     @classmethod
     def make_stock(cls, name, quantity, warehouse):
@@ -59,7 +62,12 @@ class InventorySheetTests(TestCase):
         self.client.force_login(actor or self.operator)
         url = reverse('inventory_sheets:add')
         response = self.client.get(url, {'warehouse': self.warehouse.pk})
-        self.assertContains(response, 'Первый фильтр')
+        self.assertContains(response, 'js/pages/warehouse-choice.js')
+        lookup_url = reverse('lookups:inventory_stock', query={'warehouse': self.warehouse.pk})
+        self.assertContains(response, f'data-lookup-url="{lookup_url}"')
+        self.assertEqual(str(response.context['lines'].forms[0]['stock']).count('<option'), 1)
+        matches = self.client.get(lookup_url, {'q': 'фильтр'}).json()['results']
+        self.assertEqual({item['id'] for item in matches}, {self.first.pk, self.second.pk})
         self.assertNotContains(response, 'Сторонняя деталь')
         return url, {
             'warehouse': self.warehouse.pk,
@@ -107,6 +115,10 @@ class InventorySheetTests(TestCase):
         result = self.client.post(url, {**data, 'form-1-stock': self.other.pk})
         self.assertEqual(result.status_code, 200)
         self.assertIn('stock', result.context['lines'].forms[1].errors)
+        selected = str(result.context['lines'].forms[0]['stock'])
+        self.assertIn(f'value="{self.first.pk}" selected', selected)
+        self.assertEqual(selected.count('<option'), 2)
+        self.assertNotContains(result, 'Сторонняя деталь')
         duplicate = self.client.post(url, {**data, 'form-1-stock': self.first.pk})
         self.assertContains(duplicate, 'Каждый остаток можно указать только один раз')
         self.first.actual_balance = 8
@@ -114,6 +126,23 @@ class InventorySheetTests(TestCase):
         self.assertContains(self.client.post(url, data), 'Остатки изменились после открытия формы')
         self.assertFalse(InventorySheet.objects.exists())
         self.assertFalse(InventoryCount.objects.exists())
+
+    def test_inventory_lookup_includes_nonpositive_stock_and_keeps_selected_on_error(self):
+        """Проверяет поиск нулевого и отрицательного остатка и сохранение выбора после ошибки количества."""
+        zero = self.make_stock('Нулевая позиция', 0, self.warehouse)
+        negative = self.make_stock('Отрицательная позиция', -2, self.warehouse)
+        url, data = self.open_form()
+        lookup = reverse('lookups:inventory_stock')
+        for stock in (zero, negative):
+            result = self.client.get(lookup, {'warehouse': self.warehouse.pk, 'q': stock.spare.name}).json()
+            self.assertEqual([item['id'] for item in result['results']], [stock.pk])
+        hidden = self.client.get(lookup, {'warehouse': self.other_warehouse.pk}).json()
+        self.assertEqual(hidden['results'], [])
+        response = self.client.post(url, {**data, 'form-0-stock': zero.pk, 'form-0-counted_quantity': ''})
+        self.assertIn('counted_quantity', response.context['lines'].forms[0].errors)
+        selected = str(response.context['lines'].forms[0]['stock'])
+        self.assertIn(f'value="{zero.pk}" selected', selected)
+        self.assertEqual(selected.count('<option'), 2)
 
     def test_stale_sheet_blocks_entire_approval_and_rejection_preserves_summary(self):
         """Проверяет откат согласования и сохранение прежнего пересчёта после отклонения."""
@@ -201,6 +230,7 @@ class InventorySheetTests(TestCase):
     def test_operator_cannot_read_other_pending_sheet(self):
         """Скрывает чужие ожидающие ведомости от оператора до проведения."""
         another = get_user_model().objects.create_user('other-operator')
+        assign_warehouses(another, self.warehouse)
         sheet = submit_inventory_sheet(warehouse=self.warehouse, actor=another, entries=[(self.first, 8)])
         self.client.force_login(self.operator)
         url = reverse('inventory_sheets:detail', args=[sheet.pk])

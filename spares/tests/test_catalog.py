@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from spares.models import Company, Spares, Stock, StockAdjustment, Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class CatalogTests(TestCase):
@@ -56,6 +57,7 @@ class CatalogTests(TestCase):
         """Проверяет защиту склада, на который ссылается остаток."""
         self.grant('view_warehouses', 'delete_warehouses')
         warehouse = Warehouses.objects.create(name='Основной')
+        assign_warehouses(self.user, warehouse)
         Stock.objects.create(
             warehouse=warehouse,
             company=Company.objects.create(name='Тест'),
@@ -70,6 +72,7 @@ class CatalogTests(TestCase):
         self.grant('view_stock', 'add_stock', 'change_stock')
         warehouse = Warehouses.objects.create(name='Основной')
         other_warehouse = Warehouses.objects.create(name='Запасной')
+        assign_warehouses(self.user, warehouse, other_warehouse)
         data = {
             'warehouse': warehouse.pk,
             'company': Company.objects.create(name='Тест').pk,
@@ -110,6 +113,7 @@ class CatalogTests(TestCase):
             spare=Spares.objects.create(name='Фильтр'),
             actual_balance=10,
         )
+        assign_warehouses(self.user, stock.warehouse)
         edit_url = reverse('catalog:stock-edit', args=[stock.pk])
         revision = self.client.get(edit_url).context['form']['revision'].value()
         stock.actual_balance = 8
@@ -135,6 +139,7 @@ class CatalogTests(TestCase):
             spare=Spares.objects.create(name='Фильтр'),
             actual_balance=10,
         )
+        assign_warehouses(self.user, stock.warehouse)
         edit_url = reverse('catalog:stock-edit', args=[stock.pk])
         revision = self.client.get(edit_url).context['form']['revision'].value()
         response = self.client.post(edit_url, {'actual_balance': '9.75', 'reason': '  ', 'revision': revision})

@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from spares.models import Company, Contractors, Machines, Receipt, Spares, Stock, Trailers, Warehouses, Workers, WriteOff
+from spares.tests.scopes import assign_warehouses
 
 
 class WarehouseReportTests(TestCase):
@@ -33,6 +34,7 @@ class WarehouseReportTests(TestCase):
             'spare': Spares.objects.create(name='Фильтр'),
             'price': Decimal('0.10'),
         }
+        assign_warehouses(cls.reader, cls.stock_key['warehouse'])
 
     def test_login_preserves_requested_report_and_logout_requires_post(self):
         """Проверяет возврат к выбранному отчёту после входа и выход только по POST."""
@@ -151,6 +153,7 @@ class WarehouseReportTests(TestCase):
         self.client.force_login(self.reader)
         other_company = Company.objects.create(name='Другая фирма')
         other_warehouse = Warehouses.objects.create(name='Другой склад')
+        assign_warehouses(self.reader, other_warehouse)
         for day, overrides in (
             (date(2024, 2, 1), {}),
             (date(2023, 2, 1), {}),

@@ -15,8 +15,9 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.generic import CreateView, FormView, ListView, UpdateView
 
 from .permission_views import CurrentPermissionPostMixin
+from .pagination import BoundedPaginationMixin
+from .warehouse_access import has_global_warehouse_access
 from .warehouse_admin_forms import (
-    ROLE_BY_GROUP,
     WarehouseUserCreateForm,
     WarehouseUserFilterForm,
     WarehouseUserPasswordForm,
@@ -27,13 +28,28 @@ from .warehouse_roles import WAREHOUSE_ROLE_LABELS, WAREHOUSE_ROLES
 
 
 def managed_warehouse_users(groups):
-    """Возвращает обычных сотрудников с одной складской группой и без прямых прав."""
+    """Возвращает обычных сотрудников, включая ещё не получивших складскую роль."""
     group_ids = [group.pk for group in groups.values()]
     return (
         get_user_model().objects.filter(is_staff=False, is_superuser=False, user_permissions__isnull=True)
-        .annotate(group_count=Count('groups'), warehouse_group=Min('groups__name'))
-        .filter(group_count=1, groups__in=group_ids)
+        .annotate(group_count=Count('groups', distinct=True), warehouse_group=Min('groups__name'))
+        .filter(Q(group_count=0) | Q(group_count=1, groups__in=group_ids))
         .order_by('username', 'pk')
+    )
+
+
+def account_role(account, groups):
+    """Определяет единственную проверенную роль, не скрывая старые учётные записи."""
+    memberships = list(account.groups.all())
+    if len(memberships) == 1:
+        return next((key for key, group in groups.items() if group.pk == memberships[0].pk), None)
+    return None
+
+
+def requires_role_conversion(account, groups):
+    """Отмечает сторонние привилегии, которые снимаются только явным решением суперпользователя."""
+    return account.is_staff or account.user_permissions.exists() or (
+        account.groups.exists() and account_role(account, groups) is None
     )
 
 
@@ -48,12 +64,23 @@ class WarehouseUserManagementMixin(LoginRequiredMixin, PermissionRequiredMixin):
         """Загружает проверенные группы один раз для текущего запроса."""
         return safe_warehouse_groups()
 
+    def editable_accounts(self):
+        """Даёт суперпользователю работу со старыми аккаунтами без изменения суперпользователей."""
+        if self.request.user.is_superuser:
+            return get_user_model().objects.filter(is_superuser=False).order_by('username', 'pk')
+        return managed_warehouse_users(self.configured_groups)
 
-class WarehouseUserListView(WarehouseUserManagementMixin, ListView):
+    def editable_account(self, pk):
+        """Блокирует строку перед проверкой системных флагов и сохранением разрешённых полей."""
+        if self.request.method == 'POST':
+            get_object_or_404(get_user_model().objects.select_for_update(), pk=pk)
+        return get_object_or_404(self.editable_accounts(), pk=pk)
+
+
+class WarehouseUserListView(BoundedPaginationMixin, WarehouseUserManagementMixin, ListView):
     """Показывает доступные для управления учётные записи сотрудников."""
 
     template_name = 'spares/warehouse_admin/users.html'
-    paginate_by = 30
 
     @cached_property
     def filters(self):
@@ -62,7 +89,15 @@ class WarehouseUserListView(WarehouseUserManagementMixin, ListView):
 
     def get_queryset(self):
         """Ограничивает список по логину или имени, роли и активности."""
-        accounts = managed_warehouse_users(self.configured_groups)
+        if self.request.user.is_superuser:
+            accounts = get_user_model().objects.annotate(
+                group_count=Count('groups', distinct=True), warehouse_group=Min('groups__name'),
+            ).order_by('username', 'pk')
+        else:
+            accounts = managed_warehouse_users(self.configured_groups)
+        accounts = accounts.prefetch_related(
+            'groups', 'user_permissions', 'responsible_warehouse_groups__warehouses',
+        )
         if not self.filters.is_bound:
             return accounts
         if not self.filters.is_valid():
@@ -71,8 +106,10 @@ class WarehouseUserListView(WarehouseUserManagementMixin, ListView):
         if values['q']:
             pattern = escape(values['q'])
             accounts = accounts.filter(Q(username__iregex=pattern) | Q(first_name__iregex=pattern))
-        if values['role']:
-            accounts = accounts.filter(warehouse_group=WAREHOUSE_ROLES[values['role']])
+        if values['role'] == 'unassigned':
+            accounts = accounts.exclude(groups__name__in=WAREHOUSE_ROLES.values())
+        elif values['role']:
+            accounts = accounts.filter(groups__name=WAREHOUSE_ROLES[values['role']])
         if values['status']:
             accounts = accounts.filter(is_active=values['status'] == 'active')
         return accounts
@@ -80,10 +117,19 @@ class WarehouseUserListView(WarehouseUserManagementMixin, ListView):
     def get_context_data(self, **kwargs):
         """Передаёт в шаблон фильтры и русские названия ролей сотрудников."""
         context = super().get_context_data(**kwargs)
-        rows = [
-            (account, WAREHOUSE_ROLE_LABELS[ROLE_BY_GROUP[account.warehouse_group]])
-            for account in context['object_list']
-        ]
+        rows = []
+        for account in context['object_list']:
+            role_key = account_role(account, self.configured_groups)
+            if account.is_superuser:
+                label = 'Суперпользователь · системная учётная запись'
+            elif requires_role_conversion(account, self.configured_groups):
+                label = 'Прежние права · требуется выбор роли'
+            else:
+                label = WAREHOUSE_ROLE_LABELS.get(role_key, 'Без роли')
+            account.requires_conversion = requires_role_conversion(account, self.configured_groups)
+            account.scope_groups = list(account.responsible_warehouse_groups.all())
+            account.has_global_scope = has_global_warehouse_access(account)
+            rows.append((account, label))
         context.update(
             filters=self.filters, rows=rows, can_add=bool(self.configured_groups),
             unavailable_roles=[label for role, label in WAREHOUSE_ROLE_LABELS.items() if role not in self.configured_groups],
@@ -98,8 +144,13 @@ class WarehouseUserWriteMixin(CurrentPermissionPostMixin, WarehouseUserManagemen
 
     def form_valid(self, form):
         """Сохраняет поля учётной записи и заменяет членство в складской группе."""
+        if form.cleaned_data.get('convert_legacy'):
+            form.instance.is_staff = False
         response = super().form_valid(form)
         self.object.groups.set([form.cleaned_data['role']])
+        self.object.responsible_warehouse_groups.set(form.cleaned_data['warehouse_groups'])
+        if form.cleaned_data.get('convert_legacy'):
+            self.object.user_permissions.clear()
         messages.success(self.request, self.success_message)
         return response
 
@@ -124,13 +175,18 @@ class WarehouseUserUpdateView(WarehouseUserWriteMixin, UpdateView):
 
     def get_queryset(self):
         """Исключает привилегированные и внешние учётные записи из редактирования."""
-        return managed_warehouse_users(self.configured_groups)
+        return self.editable_accounts()
+
+    def get_object(self, queryset=None):
+        """После блокировки повторно проверяет, что целевая учётная запись доступна."""
+        return self.editable_account(self.kwargs['pk'])
 
     def get_form_kwargs(self):
         """Передаёт администратора в форму для защиты его собственной учётной записи."""
         return {
             **super().get_form_kwargs(), 'actor': self.request.user,
-            'role_key': ROLE_BY_GROUP[self.object.warehouse_group],
+            'role_key': account_role(self.object, self.configured_groups),
+            'requires_conversion': requires_role_conversion(self.object, self.configured_groups),
         }
 
 
@@ -158,7 +214,7 @@ class WarehouseUserPasswordView(CurrentPermissionPostMixin, WarehouseUserManagem
     @cached_property
     def account(self):
         """Проверяет, что сотрудник доступен администратору для управления."""
-        return get_object_or_404(managed_warehouse_users(self.configured_groups), pk=self.kwargs['pk'])
+        return self.editable_account(self.kwargs['pk'])
 
     def get_form_kwargs(self):
         """Передаёт выбранного сотрудника для проверки сложности нового пароля."""

@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from spares import transfer_models
 from spares.models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, Warehouses, Workers, WriteOff
+from spares.tests.scopes import assign_warehouses
 from spares.transfer_models import StockTransfer, post_transfer
 
 
@@ -32,6 +33,8 @@ class PostgreSQLConcurrencyTests(TransactionTestCase):
         self.contractor = Contractors.objects.create(name='Поставщик')
         self.worker = Workers.objects.create(name='Механик')
         self.actors = [get_user_model().objects.create_user(username=f'operator-{index}') for index in range(2)]
+        for actor in self.actors:
+            assign_warehouses(actor, self.warehouse, self.other_warehouse)
         self.key = {
             'company_id': self.company.pk, 'warehouse_id': self.warehouse.pk,
             'spare_id': self.spare.pk, 'price': Decimal('1.25'),
@@ -160,6 +163,8 @@ class PostgreSQLConcurrencyTests(TransactionTestCase):
     def test_transfers_from_different_sources_create_one_destination_stock(self):
         """Объединяет одновременные перемещения с разных складов в один новый целевой остаток."""
         destination = Warehouses.objects.create(name='Общий получатель')
+        for actor in self.actors:
+            assign_warehouses(actor, destination)
         self._receipt('5.00')
         self._receipt('5.00', warehouse_id=self.other_warehouse.pk)
         sources = [

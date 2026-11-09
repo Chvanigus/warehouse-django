@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
 from django.contrib.auth.models import Group
 
+from .models import WarehouseGroup
 from .warehouse_roles import WAREHOUSE_ROLE_LABELS, WAREHOUSE_ROLE_PERMISSIONS, WAREHOUSE_ROLES
 
 
@@ -33,7 +34,7 @@ class WarehouseRoleField(forms.ChoiceField):
 
     def __init__(self):
         """Подготавливает список штатных ролей."""
-        super().__init__(label='Роль', choices=ROLE_CHOICES)
+        super().__init__(label='Роль', choices=(('', 'Выберите роль'), *ROLE_CHOICES))
 
     def clean(self, value):
         """Проверяет ключ роли и безопасную конфигурацию группы в базе."""
@@ -52,7 +53,7 @@ class WarehouseUserFilterForm(forms.Form):
         widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Логин или имя'}),
     )
     role = forms.ChoiceField(
-        label='Роль', required=False, choices=(('', 'Все роли'), *ROLE_CHOICES),
+        label='Роль', required=False, choices=(('', 'Все роли'), ('unassigned', 'Без роли'), *ROLE_CHOICES),
         widget=forms.Select(attrs={'class': 'form-select'}),
     )
     status = forms.ChoiceField(
@@ -67,7 +68,17 @@ class WarehouseUserCreateForm(UserCreationForm):
     """Создаёт обычного сотрудника и проверяет пароль средствами Django."""
 
     role = WarehouseRoleField()
-    field_order = ('username', 'first_name', 'role', 'is_active', 'password1', 'password2')
+    warehouse_groups = forms.ModelMultipleChoiceField(
+        label='Группы складов', queryset=WarehouseGroup.objects.none(), required=False,
+        help_text='Выбранные группы задают доступные склады. Администратор и директор видят все склады.',
+        widget=forms.SelectMultiple(attrs={'size': 5}),
+    )
+    field_order = ('username', 'first_name', 'role', 'warehouse_groups', 'is_active', 'password1', 'password2')
+
+    def __init__(self, *args, **kwargs):
+        """Предлагает доступные группы одновременно с выбором складской роли."""
+        super().__init__(*args, **kwargs)
+        self.fields['warehouse_groups'].queryset = WarehouseGroup.objects.order_by('name', 'pk')
 
     class Meta(UserCreationForm.Meta):
         """Ограничивает поля создания логином, именем и активностью."""
@@ -81,7 +92,12 @@ class WarehouseUserUpdateForm(forms.ModelForm):
     """Меняет отображаемое имя, роль и доступ управляемого сотрудника."""
 
     role = WarehouseRoleField()
-    field_order = ('first_name', 'role', 'is_active')
+    warehouse_groups = forms.ModelMultipleChoiceField(
+        label='Группы складов', queryset=WarehouseGroup.objects.none(), required=False,
+        help_text='Выбранные группы задают доступные склады. Администратор и директор видят все склады.',
+        widget=forms.SelectMultiple(attrs={'size': 5}),
+    )
+    field_order = ('first_name', 'role', 'warehouse_groups', 'is_active')
 
     class Meta:
         """Исключает логин, привилегии и прочие поля системной учётной записи."""
@@ -90,14 +106,40 @@ class WarehouseUserUpdateForm(forms.ModelForm):
         fields = ('first_name', 'is_active')
         labels = {'first_name': 'Отображаемое имя', 'is_active': 'Учётная запись активна'}
 
-    def __init__(self, *args, actor, role_key, **kwargs):
+    def __init__(self, *args, actor, role_key, requires_conversion=False, **kwargs):
         """Подставляет текущую роль и защищает доступ самого администратора."""
         super().__init__(*args, **kwargs)
-        self.initial['role'] = role_key
+        self.initial['role'] = '' if requires_conversion else role_key
+        self.fields['warehouse_groups'].queryset = WarehouseGroup.objects.order_by('name', 'pk')
+        self.initial['warehouse_groups'] = self.instance.responsible_warehouse_groups.all()
+        if requires_conversion:
+            self.fields['convert_legacy'] = forms.BooleanField(
+                label='Перевести учётную запись на выбранную складскую роль',
+                help_text='Прежние группы, прямые права и доступ к Django Admin будут сняты. Пароль сохранится.',
+                required=True,
+            )
         if self.instance.pk == actor.pk:
             self.fields['role'].disabled = True
             self.fields['is_active'].disabled = True
 
+    def save(self, commit=True):
+        """Сохраняет только разрешённые поля, не перезаписывая пароль и системные привилегии."""
+        account = super().save(commit=False)
+        if commit:
+            fields = ['first_name', 'is_active']
+            if self.cleaned_data.get('convert_legacy'):
+                fields.append('is_staff')
+            account.save(update_fields=fields)
+            self.save_m2m()
+        return account
+
 
 class WarehouseUserPasswordForm(SetPasswordForm):
     """Задаёт новый пароль с проверкой совпадения и требований Django."""
+
+    def save(self, commit=True):
+        """Меняет только хеш пароля явно выбранной учётной записи."""
+        account = super().save(commit=False)
+        if commit:
+            account.save(update_fields=['password'])
+        return account

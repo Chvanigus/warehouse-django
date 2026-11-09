@@ -17,12 +17,12 @@ EXPORT_BATCH_SIZE = 250
 class TurnoverReport:
     """Описывает одну выборку, общую для итогов, страницы и выгрузки."""
 
-    def __init__(self, filters):
+    def __init__(self, filters, user=None):
         """Ограничивает обе стороны оборота проверенным периодом, областью и поиском."""
         start, end = filters['date_range']
         self.sources = []
         for model, amount_field, prefix in ((Receipt, 'amount', 'receipts'), (WriteOff, 'total_amount', 'writeoffs')):
-            operations = period_operations(model, start, end, filters['company'], filters['warehouse'])
+            operations = period_operations(model, start, end, filters['company'], filters['warehouse'], user)
             if query := filters.get('q'):
                 pattern = escape(query)
                 operations = operations.filter(Q(spare__name__iregex=pattern) | Q(spare__sku__iregex=pattern))

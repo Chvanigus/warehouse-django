@@ -6,6 +6,7 @@ from django.views.generic import TemplateView
 
 from spares.analytics_data import build_analytics, shift_month
 from spares.analytics_forms import AnalyticsFilterForm
+from spares.warehouse_access import scope_form
 
 
 def period_presets(today):
@@ -46,7 +47,7 @@ class AnalyticsView(LoginRequiredMixin, PermissionRequiredMixin, TemplateView):
             data = data.copy()
             data.pop('start', None)
             data.pop('end', None)
-        form = AnalyticsFilterForm(data or None)
+        form = scope_form(AnalyticsFilterForm(data or None), self.request.user)
         filters = form.filters()
         context.update(self.visibility, form=form, ready=filters is not None)
         if self.visibility['show_receipts'] or self.visibility['show_writeoffs']:
@@ -54,6 +55,6 @@ class AnalyticsView(LoginRequiredMixin, PermissionRequiredMixin, TemplateView):
         if filters is not None:
             start, end = filters['date_range']
             company, warehouse = filters['company'], filters['warehouse']
-            context.update(build_analytics(start, end, company=company, warehouse=warehouse, **self.visibility))
+            context.update(build_analytics(start, end, company=company, warehouse=warehouse, user=self.request.user, **self.visibility))
             context.update(company=company, warehouse=warehouse, snapshot_date=form.today)
         return context

@@ -15,6 +15,7 @@ from spares.catalog_views import StockUpdateView
 from spares.management.commands.configure_warehouse_roles import CONTROLLER_GROUP, OPERATOR_GROUP
 from spares.models import Company, Receipt, Spares, Stock, Warehouses
 from spares.warehouse_roles import WAREHOUSE_ROLES
+from spares.tests.scopes import assign_warehouses
 
 
 class WarehouseRoleTests(TestCase):
@@ -31,6 +32,8 @@ class WarehouseRoleTests(TestCase):
             warehouse=Warehouses.objects.create(name='Основной склад'),
             spare=Spares.objects.create(name='Фильтр'),
         )
+        assign_warehouses(cls.operator, cls.stock.warehouse)
+        assign_warehouses(cls.controller, cls.stock.warehouse)
 
     def test_standard_roles_allow_their_workflows(self):
         """Проверяет, какие действия каждой роли доступны через веб-интерфейс."""

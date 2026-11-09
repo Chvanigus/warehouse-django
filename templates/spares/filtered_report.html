@@ -50,7 +50,9 @@
         </dl>
         {% if entry_count %}
           <div class="workspace-panel p-3">
+            <p class="small text-secondary mb-2">Итоги рассчитаны по всему периоду. Выгрузка содержит текущую страницу документов.</p>
             <div class="table-responsive">{% block report_table %}{% endblock %}</div>
+            {% include 'spares/journal_pagination.html' with pagination_label='Страницы отчёта' %}
           </div>
         {% else %}
           <p class="workspace-panel report-state">За выбранный период записей нет.</p>

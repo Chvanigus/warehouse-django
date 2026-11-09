@@ -13,6 +13,8 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import FormView, ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .catalog_forms import STOCK_REVISION_SALT, validate_stock_version
 from .forms import StockJournalFilterForm
 from .inventory_counts import record_inventory_count
@@ -20,6 +22,7 @@ from .inventory_sheet_models import InventorySheet
 from .models import InventoryCount, Stock
 from .permission_views import CurrentPermissionPostMixin
 from .stock_adjustments import stock_version
+from .warehouse_access import WarehouseScopedViewMixin, filter_warehouse_queryset, has_global_warehouse_access
 
 
 class InventoryCountForm(forms.Form):
@@ -53,7 +56,7 @@ class InventoryCountCreateView(CurrentPermissionPostMixin, LoginRequiredMixin, P
     def stock(self):
         """Загружает складскую позицию и связанные реквизиты либо возвращает 404."""
         return get_object_or_404(
-            Stock.objects.select_related('spare', 'warehouse', 'company', 'measure'),
+            filter_warehouse_queryset(Stock.objects.select_related('spare', 'warehouse', 'company', 'measure'), self.request.user),
             pk=self.kwargs['pk'],
         )
 
@@ -83,14 +86,13 @@ class InventoryCountCreateView(CurrentPermissionPostMixin, LoginRequiredMixin, P
         return redirect('spares:warehouse_main')
 
 
-class InventoryCountListView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+class InventoryCountListView(BoundedPaginationMixin, WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin, ListView):
     """Показывает постраничную историю пересчётов и связь с ведомостью."""
     model = InventoryCount
     queryset = InventoryCount.objects.select_related('sheet_line__sheet')
     permission_required = 'spares.view_inventorycount'
     template_name = 'spares/inventory/list.html'
     context_object_name = 'entries'
-    paginate_by = 30
 
     @cached_property
     def filters(self):
@@ -100,7 +102,7 @@ class InventoryCountListView(LoginRequiredMixin, PermissionRequiredMixin, ListVi
     def get_queryset(self):
         """Ограничивает историю указанной позицией, текстом поиска и диапазоном дат."""
         queryset = super().get_queryset()
-        if not self.request.user.has_perm('spares.approve_inventorysheet'):
+        if not has_global_warehouse_access(self.request.user) and not self.request.user.has_perm('spares.approve_inventorysheet'):
             queryset = queryset.filter(
                 Q(sheet_line__isnull=True)
                 | Q(sheet_line__sheet__status=InventorySheet.Status.APPROVED)

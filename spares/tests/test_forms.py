@@ -15,6 +15,7 @@ from spares.models import (
 )
 from spares.request_models import StockRequest
 from spares.request_services import approve_stock_request
+from spares.tests.scopes import assign_warehouses
 
 
 class WarehouseOperationTests(TestCase):
@@ -48,6 +49,8 @@ class WarehouseOperationTests(TestCase):
         cls.observer.user_permissions.add(Permission.objects.get(
             content_type__app_label='spares', codename='view_receipt',
         ))
+        assign_warehouses(cls.operator, cls.warehouse, cls.destination)
+        assign_warehouses(cls.observer, cls.warehouse)
 
     def add_receipt(self):
         """Отправляет корректную форму прихода и возвращает созданный документ."""
@@ -58,6 +61,7 @@ class WarehouseOperationTests(TestCase):
     def log_in_requester(self):
         """Входит под сотрудником, который подаёт заявки на приход и списание."""
         user = get_user_model().objects.create_user(username='requester')
+        assign_warehouses(user, self.warehouse)
         user.user_permissions.add(*Permission.objects.filter(
             content_type__app_label='spares',
             codename__in=('add_receipt', 'add_writeoff', 'add_stockrequest', 'view_stockrequest'),

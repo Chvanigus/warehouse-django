@@ -9,6 +9,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
+
+from spares.tests.scopes import assign_warehouses
 from openpyxl import load_workbook
 
 from spares.models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, Warehouses, Workers, WriteOff
@@ -28,6 +30,7 @@ class TurnoverTests(TestCase):
         cls.company = Company.objects.create(name='Автопарк')
         cls.warehouse = Warehouses.objects.create(name='Основной склад')
         cls.other_warehouse = Warehouses.objects.create(name='Внешний склад')
+        assign_warehouses(cls.reader, cls.warehouse, cls.other_warehouse)
         part = Spares.objects.create(name='=1+2', sku='MIX-001')
         other = Spares.objects.create(name='Уплотнитель', sku='OTHER-001')
         pieces = MeasureMeasurement.objects.create(name='шт.')

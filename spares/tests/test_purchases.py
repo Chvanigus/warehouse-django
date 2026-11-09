@@ -7,6 +7,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
+
+from spares.tests.scopes import assign_warehouses
 from openpyxl import load_workbook
 
 from spares.models import Company, MeasureMeasurement, Spares, Stock, StockMinimum, Warehouses
@@ -24,6 +26,7 @@ class PurchaseListTests(TestCase):
         ))
         cls.warehouse = Warehouses.objects.create(name='Основной')
         cls.other_warehouse = Warehouses.objects.create(name='Запасной')
+        assign_warehouses(cls.viewer, cls.warehouse, cls.other_warehouse)
         cls.company = Company.objects.create(name='Фирма')
         cls.unit = MeasureMeasurement.objects.create(name='шт.')
         cls.spare = Spares.objects.create(name='Подшипник', sku='ПДШ-7')
@@ -83,6 +86,7 @@ class PurchaseListTests(TestCase):
         """Проверяет фильтры выгрузки и запись названий обычным текстом."""
         self.make_stock('4.15', 10)
         bad_name = Warehouses.objects.create(name='=Склад [/?]')
+        assign_warehouses(self.viewer, bad_name)
         bad_company = Company.objects.create(name='=1+1')
         formula_like = Spares.objects.create(name='=HYPERLINK("example","example")', sku='=1+2')
         StockMinimum.objects.create(spare=formula_like, warehouse=bad_name, company=bad_company, minimum=5)
@@ -116,7 +120,7 @@ class PurchaseListTests(TestCase):
         params = {'warehouse': self.warehouse.pk, 'q': 'вкладыш'}
         response = self.client.get(self.list_url, params)
         self.assertTrue(response.context['is_paginated'])
-        self.assertEqual(len(response.context['shortages']), 30)
+        self.assertEqual(len(response.context['shortages']), 25)
         workbook = self.workbook(self.client.get(self.export_url, params | {'page': 2}))
         self.assertEqual(workbook.active.max_row, 33)
 

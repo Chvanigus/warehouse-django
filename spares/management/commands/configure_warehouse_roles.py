@@ -21,11 +21,12 @@ class Command(BaseCommand):
         parser.add_argument('--operator', action='append', default=[], metavar='USER')
         parser.add_argument('--controller', '--reviewer', action='append', default=[], metavar='USER')
         parser.add_argument('--admin', action='append', default=[], metavar='USER')
+        parser.add_argument('--director', action='append', default=[], metavar='USER')
 
     @transaction.atomic
     def handle(self, *args, **options):
         """Проверить права после миграций и обновить группы и пользователей в одной транзакции."""
-        assignments = {'operator': options['operator'], 'reviewer': options['controller'], 'admin': options['admin']}
+        assignments = {'operator': options['operator'], 'reviewer': options['controller'], 'admin': options['admin'], 'director': options['director']}
         usernames = [username for names in assignments.values() for username in set(names)]
         if len(set(usernames)) != len(usernames):
             raise CommandError('Для одной учётной записи можно указать только одну складскую роль.')

@@ -11,6 +11,8 @@ from django.views.generic import TemplateView
 
 from .forms import JournalFilterForm
 from .models import Movement, Receipt, Stock, StockAdjustment, StockTransfer, WriteOff
+from .pagination import page_number, page_size, pagination_context
+from .warehouse_access import filter_warehouse_queryset
 
 
 POSTING_GROUPS = {
@@ -132,12 +134,12 @@ class StockCardView(LoginRequiredMixin, PermissionRequiredMixin, TemplateView):
     """Показывает остаток и постраничную историю движения согласно правам просмотра."""
     permission_required = 'spares.view_stock'
     template_name = 'spares/stock_card.html'
-    paginate_by = 30
+    paginate_by = 25
 
     def get_context_data(self, **kwargs):
         """Загружает позицию, фильтры и страницу событий для карточки."""
         stock = get_object_or_404(
-            Stock.objects.select_related('spare', 'company', 'warehouse', 'measure'),
+            filter_warehouse_queryset(Stock.objects.select_related('spare__category', 'company', 'warehouse', 'measure'), self.request.user),
             pk=self.kwargs['pk'],
         )
         allowed_groups = [
@@ -148,7 +150,8 @@ class StockCardView(LoginRequiredMixin, PermissionRequiredMixin, TemplateView):
         rows = []
         if not filters.is_bound or filters.is_valid():
             rows = _movement_rows(stock, allowed_groups, getattr(filters, 'cleaned_data', {}))
-        page = Paginator(rows, self.paginate_by).get_page(self.request.GET.get('page'))
+        paginator = Paginator(rows, page_size(self.request, self.paginate_by))
+        page = paginator.get_page(page_number(self.request, paginator))
         legacy_url = ''
         if self.request.user.has_perm('spares.view_movement') and Movement.objects.filter(
             Q(from_warehouse_id=stock.warehouse_id) | Q(to_warehouse_id=stock.warehouse_id),
@@ -157,5 +160,6 @@ class StockCardView(LoginRequiredMixin, PermissionRequiredMixin, TemplateView):
             legacy_url = reverse('operations:movements', query={'q': stock.spare.name[:100]})
         return super().get_context_data(
             stock=stock, filters=filters, page_obj=page, legacy_url=legacy_url,
+            **pagination_context(page),
             entries=[_entry_data(row, stock) for row in page], **kwargs,
         )

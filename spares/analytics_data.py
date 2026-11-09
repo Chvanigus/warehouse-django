@@ -8,6 +8,7 @@ from django.db.models.functions import TruncMonth
 
 from spares.models import Receipt, Stock, WriteOff
 from spares.threshold_models import StockMinimum
+from spares.warehouse_access import filter_warehouse_queryset
 
 
 ZERO = Decimal('0.00')
@@ -33,8 +34,10 @@ def shift_month(day, offset):
     return date(year + 1, month + 1, 1)
 
 
-def _scope(queryset, company, warehouse):
+def _scope(queryset, company, warehouse, user=None):
     """Ограничивает запрос выбранной фирмой и складом, если фильтры заданы."""
+    if user is not None:
+        queryset = filter_warehouse_queryset(queryset, user)
     if company is not None:
         queryset = queryset.filter(company=company)
     if warehouse is not None:
@@ -42,9 +45,9 @@ def _scope(queryset, company, warehouse):
     return queryset
 
 
-def period_operations(model, start, end, company, warehouse):
+def period_operations(model, start, end, company, warehouse, user=None):
     """Отбирает неотменённые строки документов в заданном периоде и области."""
-    return _scope(model.objects.filter(date__range=(start, end), cancelled_at__isnull=True), company, warehouse)
+    return _scope(model.objects.filter(date__range=(start, end), cancelled_at__isnull=True), company, warehouse, user)
 
 
 def _month_totals(operations, amount_field):
@@ -132,15 +135,15 @@ def _top_writeoffs(operations):
     } for row in rows]
 
 
-def _stock_snapshot(company, warehouse, show_minimums):
+def _stock_snapshot(company, warehouse, show_minimums, user=None):
     """Считает текущие складские позиции и при наличии права позиции к пополнению."""
-    positions = _scope(Stock.objects.all(), company, warehouse)
+    positions = _scope(Stock.objects.all(), company, warehouse, user)
     rows = list(positions.values('warehouse_id', 'warehouse__name').annotate(
         **POSITION_COUNTS,
     ).order_by('-positions', 'warehouse__name', 'warehouse_id'))
     summary = {field: sum(row[field] for row in rows) for field in POSITION_COUNTS}
     summary['below_minimum'] = (
-        _scope(StockMinimum.objects.with_available(), company, warehouse).below_minimum().count()
+        _scope(StockMinimum.objects.with_available(), company, warehouse, user).below_minimum().count()
         if show_minimums else None
     )
     maximum = rows[0]['positions'] if rows else 0
@@ -158,21 +161,21 @@ def _stock_snapshot(company, warehouse, show_minimums):
     return summary, warehouses
 
 
-def build_analytics(start, end, *, company, warehouse, show_receipts, show_writeoffs, show_stock, show_minimums):
+def build_analytics(start, end, *, company, warehouse, show_receipts, show_writeoffs, show_stock, show_minimums, user=None):
     """Собирает только разрешённые разделы для проверенного периода и выбранной области."""
     receipts = None
     writeoffs = None
     top_writeoffs = []
     if show_receipts:
-        receipts = _month_totals(period_operations(Receipt, start, end, company, warehouse), 'amount')
+        receipts = _month_totals(period_operations(Receipt, start, end, company, warehouse, user), 'amount')
     if show_writeoffs:
-        operations = period_operations(WriteOff, start, end, company, warehouse)
+        operations = period_operations(WriteOff, start, end, company, warehouse, user)
         writeoffs = _month_totals(operations, 'total_amount')
         top_writeoffs = _top_writeoffs(operations)
     trend, trend_ticks, trend_max = _trend(start, end, receipts, writeoffs) if (
         show_receipts or show_writeoffs
     ) else ([], [], ZERO)
-    stock, warehouses = _stock_snapshot(company, warehouse, show_minimums) if show_stock else (None, [])
+    stock, warehouses = _stock_snapshot(company, warehouse, show_minimums, user) if show_stock else (None, [])
     return {
         'period': {'start': start, 'end': end},
         'receipts': _summary(receipts),

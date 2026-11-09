@@ -1,6 +1,11 @@
 .stock-table {
-    min-width: 42rem;
+    min-width: 80rem;
 }
+
+.stock-table thead th { white-space: nowrap; }
+.stock-table th:first-child { min-width: 13rem; }
+.stock-table td:nth-child(3), .stock-table td:nth-child(4) { min-width: 9rem; }
+.stock-table .stock-cell-actions { min-width: 17rem; }
 
 .stock-table th,
 .stock-table td {
@@ -53,7 +58,7 @@
 
     .stock-table tbody :is(th, td) {
         border: 0;
-        min-width: 0;
+        min-width: 0 !important;
         overflow-wrap: anywhere;
         padding: 0;
     }

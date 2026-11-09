@@ -10,9 +10,12 @@
       <div>
         <p class="eyebrow mb-2">Управление</p>
         <h1>Пользователи склада</h1>
-        <p class="muted-copy mb-0">Сотрудники со складскими ролями, их пароли и доступ к системе.</p>
+        <p class="muted-copy mb-0">Сотрудники, назначение складских ролей и доступ к системе.</p>
       </div>
-      {% if can_add %}<a class="btn btn-primary" href="{% url 'warehouse_admin:add' %}">Добавить сотрудника</a>{% endif %}
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary" href="{% url 'warehouse_admin:groups' %}">Группы складов</a>
+        {% if can_add %}<a class="btn btn-primary" href="{% url 'warehouse_admin:add' %}">Добавить сотрудника</a>{% endif %}
+      </div>
     </div>
     {% if unavailable_roles %}
       <p class="alert alert-warning" role="alert">Проверьте настройку складских ролей: {{ unavailable_roles|join:', ' }}.</p>
@@ -42,6 +45,7 @@
                 <th scope="col">Логин</th>
                 <th scope="col">Имя</th>
                 <th scope="col">Роль</th>
+                <th scope="col">Доступные склады</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Действия</th>
               </tr>
@@ -53,6 +57,14 @@
                   <td>{{ account.first_name|default:'—' }}</td>
                   <td>{{ role }}</td>
                   <td>
+                    {% if account.has_global_scope %}Все склады
+                    {% elif account.scope_groups %}
+                      {% for group in account.scope_groups %}
+                        <div><strong>{{ group.name }}</strong>: {% for warehouse in group.warehouses.all %}{{ warehouse.name }}{% if not forloop.last %}, {% endif %}{% empty %}склады не назначены{% endfor %}</div>
+                      {% endfor %}
+                    {% else %}<span class="text-warning-emphasis">Склады не назначены</span> · <a href="{% url 'warehouse_admin:groups' %}">Назначить доступ</a>{% endif %}
+                  </td>
+                  <td>
                     {% if account.is_active %}
                       <span class="badge text-bg-success">Активен</span>
                     {% else %}
@@ -61,13 +73,17 @@
                   </td>
                   <td>
                     <div class="d-flex flex-wrap gap-2">
+                      {% if account.is_superuser %}
+                        <span class="text-muted">Системная учётная запись</span>
+                      {% else %}
                       <a class="btn btn-sm btn-outline-primary"
-                         href="{% url 'warehouse_admin:edit' account.pk %}">Изменить</a>
+                         href="{% url 'warehouse_admin:edit' account.pk %}">{% if account.requires_conversion %}Назначить роль{% else %}Изменить{% endif %}</a>
                       {% if account.pk == user.pk %}
                         <a class="btn btn-sm btn-outline-secondary" href="{% url 'spares:password_change' %}">Сменить пароль</a>
                       {% else %}
                         <a class="btn btn-sm btn-outline-secondary"
                            href="{% url 'warehouse_admin:password' account.pk %}">Задать пароль</a>
+                      {% endif %}
                       {% endif %}
                     </div>
                   </td>
@@ -76,7 +92,7 @@
             </tbody>
           </table>
         </div>
-        {% if is_paginated %}
+        {% if page_obj %}
           {% include 'spares/journal_pagination.html' with pagination_label='Страницы пользователей' %}
         {% endif %}
       </section>
@@ -85,7 +101,7 @@
     {% elif filters.is_bound %}
       <p class="workspace-panel p-4">По выбранным параметрам сотрудников нет.</p>
     {% else %}
-      <p class="workspace-panel p-4">Сотрудников со складскими ролями пока нет.</p>
+      <p class="workspace-panel p-4">Учётных записей сотрудников пока нет.</p>
     {% endif %}
   </main>
 {% endblock %}

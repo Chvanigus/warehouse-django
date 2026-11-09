@@ -13,10 +13,12 @@ from django.views.generic import CreateView, DeleteView, ListView, RedirectView
 
 from .forms import JournalFilterForm
 from .models import Receipt, Stock, WriteOff
+from .pagination import BoundedPaginationMixin
 from .permission_views import CurrentPermissionPostMixin
 from .request_models import StockRequest
 from .request_operations import assignment_snapshot, serialize_form_data
 from .request_services import submit_stock_request
+from .warehouse_access import WarehouseScopedViewMixin, filter_warehouse_queryset
 
 
 def redirect_to_pending_request(request, stock_request, fallback_url):
@@ -27,7 +29,7 @@ def redirect_to_pending_request(request, stock_request, fallback_url):
     return HttpResponseRedirect(fallback_url)
 
 
-class OperationMixin(PermissionRequiredMixin):
+class OperationMixin(WarehouseScopedViewMixin, PermissionRequiredMixin):
     """Связывает модель операции с правами, названием журнала и адресом возврата."""
     model = None
     permission_action = None
@@ -69,10 +71,9 @@ class OperationJournalFilterForm(JournalFilterForm):
     )
 
 
-class OperationListView(OperationMixin, ListView):
+class OperationListView(BoundedPaginationMixin, OperationMixin, ListView):
     """Показывает журнал выбранной складской операции с поиском и навигацией."""
     permission_action = 'view'
-    paginate_by = 30
     context_object_name = 'entries'
     related_fields = ()
     order_by = ()
@@ -153,7 +154,7 @@ class OperationCreateView(OperationEditMixin, CreateView):
         initial['quantity'] = None
         stock_id = self.request.GET.get('stock', '')
         if stock_id.isdecimal() and len(stock_id) <= 18:
-            initial['spares_list'] = Stock.objects.filter(
+            initial['spares_list'] = filter_warehouse_queryset(Stock.objects.all(), self.request.user).filter(
                 pk=int(stock_id), actual_balance__gt=0,
             ).values_list('pk', flat=True).first()
         return initial

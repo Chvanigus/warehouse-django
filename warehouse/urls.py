@@ -9,6 +9,7 @@ urlpatterns = [
     path('healthz/', readiness, name='readiness'),
     path('admin/', admin.site.urls),
     path('management/', include('spares.warehouse_admin_urls')),
+    path('lookups/', include('spares.lookup_urls')),
     path('requests/', include('spares.request_urls')),
     path('catalog/', include('spares.catalog_urls')),
     path('operations/', include('spares.operation_urls')),

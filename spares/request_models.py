@@ -25,6 +25,10 @@ class StockRequest(models.Model):
     kind = models.CharField(max_length=20, choices=Kind.choices, verbose_name='Вид операции', editable=False)
     title = models.CharField(max_length=255, verbose_name='Краткое описание', editable=False)
     payload = models.JSONField(verbose_name='Исходные данные', editable=False)
+    warehouses = models.ManyToManyField(
+        'spares.Warehouses', blank=True, editable=False, related_name='stock_requests',
+        verbose_name='Склады заявки',
+    )
     status = models.CharField(
         max_length=8, choices=Status.choices, default=Status.PENDING, db_index=True, verbose_name='Статус',
     )

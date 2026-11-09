@@ -153,13 +153,107 @@ class WarehouseUserManagementTests(TestCase):
             account.groups.add(self.groups['operator'])
 
         listing = self.client.get(reverse('warehouse_admin:users'))
-        for account in (staff, superuser, direct, foreign, multiple, unmanaged):
+        self.assertContains(listing, unmanaged.username)
+        for account in (staff, superuser, direct, foreign, multiple):
             with self.subTest(account=account.username):
                 self.assertNotContains(listing, account.username)
                 for route in ('edit', 'password'):
                     url = reverse(f'warehouse_admin:{route}', args=[account.pk])
                     self.assertEqual(self.client.get(url).status_code, 404)
                     self.assertEqual(self.client.post(url, {}).status_code, 404)
+
+    def test_ungrouped_user_can_receive_role_without_changing_password(self):
+        """Показывает прежнего сотрудника без группы и сохраняет его действующий пароль."""
+        ungrouped = get_user_model().objects.create_user(username='unassigned-user', password=OLD_PASSWORD)
+        self.client.force_login(self.actor)
+        response = self.client.get(reverse('warehouse_admin:users'), {'role': 'unassigned'})
+        self.assertContains(response, ungrouped.username)
+        self.assertNotContains(response, self.account.username)
+        response = self.client.post(reverse('warehouse_admin:edit', args=[ungrouped.pk]), {
+            'first_name': 'Сотрудник без группы', 'role': 'operator', 'is_active': 'on',
+            'is_staff': 'on', 'is_superuser': 'on',
+        })
+        self.assertRedirects(response, reverse('warehouse_admin:users'))
+        ungrouped.refresh_from_db()
+        self.assertTrue(ungrouped.check_password(OLD_PASSWORD))
+        self.assertFalse(ungrouped.is_staff)
+        self.assertFalse(ungrouped.is_superuser)
+        self.assertEqual(list(ungrouped.groups.all()), [self.groups['operator']])
+
+    def test_superuser_must_explicitly_convert_legacy_staff_with_selected_role(self):
+        """Старые группы, прямые права и staff снимаются только при явном переводе."""
+        root = get_user_model().objects.create_superuser(username='root', password=OLD_PASSWORD)
+        legacy = get_user_model().objects.create_user(username='legacy-staff', password=OLD_PASSWORD, is_staff=True)
+        old_group = Group.objects.create(name='Legacy staff privileges')
+        legacy.groups.add(old_group)
+        legacy.user_permissions.add(self.manage_permission)
+        self.client.force_login(root)
+        listing = self.client.get(reverse('warehouse_admin:users'))
+        self.assertContains(listing, legacy.username)
+        self.assertContains(listing, root.username)
+        url = reverse('warehouse_admin:edit', args=[legacy.pk])
+        form = self.client.get(url).context['form']
+        self.assertEqual(form.initial['role'], '')
+        self.assertIn('convert_legacy', form.fields)
+        values = {'first_name': 'Новый сотрудник', 'role': 'reviewer', 'is_active': 'on'}
+        invalid = self.client.post(url, values)
+        self.assertIn('convert_legacy', invalid.context['form'].errors)
+        legacy.refresh_from_db()
+        self.assertTrue(legacy.is_staff)
+        self.assertEqual(list(legacy.groups.all()), [old_group])
+        invalid = self.client.post(url, {**values, 'role': '', 'convert_legacy': 'on'})
+        self.assertIn('role', invalid.context['form'].errors)
+        changed = self.client.post(url, {**values, 'convert_legacy': 'on', 'is_superuser': 'on'})
+        self.assertRedirects(changed, reverse('warehouse_admin:users'))
+        legacy.refresh_from_db()
+        self.assertFalse(legacy.is_staff)
+        self.assertFalse(legacy.is_superuser)
+        self.assertFalse(legacy.user_permissions.exists())
+        self.assertEqual(list(legacy.groups.all()), [self.groups['reviewer']])
+        self.assertTrue(legacy.check_password(OLD_PASSWORD))
+
+    def test_superuser_accounts_are_visible_but_never_changed_through_warehouse_forms(self):
+        """Складской интерфейс не может сбросить пароль или привилегии системного владельца."""
+        root = get_user_model().objects.create_superuser(username='system-owner', password=OLD_PASSWORD)
+        self.client.force_login(root)
+        listing = self.client.get(reverse('warehouse_admin:users'))
+        self.assertContains(listing, root.username)
+        self.assertNotContains(listing, reverse('warehouse_admin:edit', args=[root.pk]))
+        self.assertNotContains(listing, reverse('warehouse_admin:password', args=[root.pk]))
+        for route in ('edit', 'password'):
+            url = reverse(f'warehouse_admin:{route}', args=[root.pk])
+            if route == 'password':
+                # Свой пароль меняется с проверкой текущего пароля в штатной форме.
+                self.assertRedirects(self.client.post(url, {}), reverse('spares:password_change'))
+            else:
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.assertEqual(self.client.post(url, {'role': 'operator', 'is_active': ''}).status_code, 404)
+        root.refresh_from_db()
+        self.assertTrue(root.is_superuser)
+        self.assertTrue(root.is_staff)
+        self.assertTrue(root.check_password(OLD_PASSWORD))
+        other_root = get_user_model().objects.create_superuser(username='other-system-owner', password=OLD_PASSWORD)
+        for route in ('edit', 'password'):
+            url = reverse(f'warehouse_admin:{route}', args=[other_root.pk])
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url, {
+                'role': 'operator', 'new_password1': NEW_PASSWORD, 'new_password2': NEW_PASSWORD,
+            }).status_code, 404)
+        other_root.refresh_from_db()
+        self.assertTrue(other_root.is_superuser)
+        self.assertTrue(other_root.check_password(OLD_PASSWORD))
+
+    def test_manager_can_assign_director_without_admin_permissions(self):
+        """Глобальный администратор назначает директору роль просмотра без управления пользователями."""
+        self.client.force_login(self.actor)
+        response = self.client.post(reverse('warehouse_admin:edit', args=[self.account.pk]), {
+            'first_name': 'Директор', 'role': 'director', 'is_active': 'on',
+        })
+        self.assertRedirects(response, reverse('warehouse_admin:users'))
+        director = get_user_model().objects.get(pk=self.account.pk)
+        self.assertEqual(list(director.groups.all()), [self.groups['director']])
+        self.assertFalse(director.has_perm('spares.manage_warehouse_users'))
+        self.assertFalse(director.is_staff)
 
     def test_group_with_extra_permissions_cannot_be_assigned_or_changed(self):
         """Проверяет защиту от складской группы с дополнительным системным правом."""

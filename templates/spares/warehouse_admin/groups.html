@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Группы складов{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/operations.css' %}">{% endblock %}
+
+{% block content %}
+<main class="workspace">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow mb-2">Управление</p>
+      <h1>Группы складов</h1>
+      <p class="muted-copy mb-0">Ответственные получают доступ к складам своих групп. Действия определяет складская роль.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-secondary" href="{% url 'warehouse_admin:users' %}">К сотрудникам</a>
+      <a class="btn btn-primary" href="{% url 'warehouse_admin:group_add' %}">Добавить группу</a>
+    </div>
+  </div>
+  <section class="workspace-panel">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead><tr><th scope="col">Группа</th><th scope="col">Склады</th><th scope="col">Ответственные</th><th scope="col">Действия</th></tr></thead>
+        <tbody>
+        {% for group in object_list %}
+          <tr>
+            <th scope="row">{{ group.name }}{% if group.description %}<div class="small text-muted fw-normal">{{ group.description }}</div>{% endif %}</th>
+            <td>{% for warehouse in group.warehouses.all %}<div>{{ warehouse.name }}</div>{% empty %}Не назначены{% endfor %}</td>
+            <td>{% for account in group.responsible_users.all %}<div>{{ account.get_username }}{% if account.first_name %} · {{ account.first_name }}{% endif %}{% if not account.is_active %} (отключён){% endif %}</div>{% empty %}Не назначены{% endfor %}</td>
+            <td><div class="d-flex flex-wrap gap-2">
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'warehouse_admin:group_edit' group.pk %}">Изменить</a>
+              <a class="btn btn-sm btn-outline-danger" href="{% url 'warehouse_admin:group_delete' group.pk %}">Удалить</a>
+            </div></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="p-4">Групп складов пока нет. Добавьте группу, выберите склады и ответственных сотрудников.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page_obj %}{% include 'spares/journal_pagination.html' with pagination_label='Страницы групп складов' %}{% endif %}
+  </section>
+</main>
+{% endblock %}

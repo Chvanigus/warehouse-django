@@ -6,7 +6,9 @@ from django.urls import path
 from core.auth_views import AccountPasswordChangeView
 from spares.adjustment_views import StockAdjustmentListView
 from spares.analytics_views import AnalyticsView
+from spares.data_quality_views import DataQualityView
 from spares.stock_card import StockCardView
+from spares.stock_export import StockExportView
 from spares.turnover_views import TurnoverExportView, TurnoverView
 from spares.views import (
     ContractorReportView,
@@ -23,6 +25,7 @@ app_name = 'spares'
 urlpatterns = [
     path('', WarehouseMainView.as_view(), name='warehouse_main'),
     path('analytics/', AnalyticsView.as_view(), name='analytics'),
+    path('data-quality/', DataQualityView.as_view(), name='data_quality'),
     path('analytics/turnover/', TurnoverView.as_view(), name='turnover'),
     path('analytics/turnover/export/', TurnoverExportView.as_view(), name='turnover_export'),
     path('login/', auth_views.LoginView.as_view(
@@ -33,6 +36,7 @@ urlpatterns = [
     path('machine_report/', MachineReportView.as_view(), name='machine_report'),
     path('trailer_report/', TrailerReportView.as_view(), name='trailer_report'),
     path('stock_report/', StockReportView.as_view(), name='stock_report'),
+    path('stock_report/export/', StockExportView.as_view(), name='stock_export'),
     path('stock/adjustments/', StockAdjustmentListView.as_view(), name='stock_adjustments'),
     path('stock/<int:pk>/movements/', StockCardView.as_view(), name='stock_card'),
     path('contractor_report/', ContractorReportView.as_view(), name='contractor_report'),

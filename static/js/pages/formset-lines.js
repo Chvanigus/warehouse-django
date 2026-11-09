@@ -45,6 +45,10 @@
       total.value = Number(total.value) + 1;
     }
     updateNumbers();
+    if (row) {
+      row.dispatchEvent(new CustomEvent('warehouse:line-added', {bubbles: true, detail: {row}}));
+      for (const select of row.querySelectorAll('select')) select.dispatchEvent(new Event('change', {bubbles: true}));
+    }
     row?.querySelector('select')?.focus();
   }
 

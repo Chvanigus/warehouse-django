@@ -7,7 +7,8 @@ from django.db import router, transaction
 
 from .database_lock import lock_warehouse_writes
 from .models import Stock, StockAdjustment
-from .validators import require_operation_actor
+from .validators import load_operation_actor
+from .warehouse_access import require_warehouse_access
 
 
 def stock_version(stock):
@@ -39,6 +40,8 @@ def record_manual_stock(stock, *, actor, reason):
     opening = stock._state.adding
     with transaction.atomic(using=using):
         lock_warehouse_writes(using)
+        actor = load_operation_actor(actor, 'Для изменения остатка нужен действующий автор.')
+        require_warehouse_access(actor, stock.warehouse_id, write=True)
         before = Decimal('0.00')
         if opening:
             stock.input_quantity = stock.output_quantity = 0
@@ -47,6 +50,7 @@ def record_manual_stock(stock, *, actor, reason):
                 previous = Stock.objects.using(using).select_for_update().get(pk=stock.pk)
             except Stock.DoesNotExist as error:
                 raise ValidationError('Позиция удалена. Откройте список остатков заново.') from error
+            require_warehouse_access(actor, previous.warehouse_id, write=True)
             before = previous.actual_balance
             stock.input_quantity = previous.input_quantity
             stock.output_quantity = previous.output_quantity
@@ -58,7 +62,6 @@ def record_manual_stock(stock, *, actor, reason):
             if not reason:
                 raise ValidationError('Укажите причину изменения остатка.')
             reason = StockAdjustment._meta.get_field('reason').clean(reason, None)
-            require_operation_actor(actor, 'Для корректировки остатка нужен автор.')
 
         stock.save(using=using, force_insert=opening)
         if before != after:

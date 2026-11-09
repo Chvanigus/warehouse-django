@@ -10,9 +10,10 @@
   <link rel="stylesheet" href="{% static 'css/warehouse.css' %}">
   {% block extra_css %}{% endblock %}
 </head>
-<body>
+<body{% if user.is_authenticated %} class="warehouse-authenticated"{% endif %}>
   <a class="visually-hidden-focusable skip-link" href="#main-content">К содержимому</a>
-  {% include 'include/header.html' %}
+  {% include 'include/sidebar.html' %}
+  <div class="warehouse-shell">
   {% if messages %}
     <div class="container pt-3">
       {% for message in messages %}
@@ -22,6 +23,7 @@
   {% endif %}
   <div id="main-content" tabindex="-1">
     {% block content %}{% endblock %}
+  </div>
   </div>
   <script src="{% static 'libs/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
   {% block extra_javascript %}{% endblock %}

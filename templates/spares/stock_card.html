@@ -69,7 +69,7 @@
             </li>
           {% endfor %}
         </ol>
-        {% if page_obj.has_other_pages %}
+        {% if page_obj %}
           {% include 'spares/journal_pagination.html' with pagination_label='Страницы истории движения' %}
         {% endif %}
       {% else %}

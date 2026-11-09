@@ -17,6 +17,7 @@
         <p class="muted-copy mb-0">Найдите запчасть, проверьте количество и результаты инвентаризации.</p>
       </div>
       <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary" href="{% url 'spares:stock_export' %}{% querystring page=None %}">Скачать весь отбор (.xlsx)</a>
         {% if perms.spares.view_stockminimum %}
           <a class="btn btn-outline-secondary" href="{% url 'catalog:minimums' %}">Минимальные остатки</a>
         {% endif %}
@@ -38,6 +39,7 @@
     <section class="workspace-panel p-3 p-lg-4 mb-4" aria-labelledby="stock-filters">
       <h2 id="stock-filters" class="h6 mb-3">Фильтры остатков</h2>
       <form method="get" action="{% url 'spares:stock_report' %}">
+        {% if request.GET.page_size %}<input type="hidden" name="page_size" value="{{ selected_page_size }}">{% endif %}
         {% include 'spares/stock_filter_fields.html' %}
         <div class="d-flex flex-wrap gap-3 align-items-center justify-content-between mt-3">
           <div class="form-check">
@@ -72,9 +74,11 @@
         {% endif %}
       </div>
       {% if report_data %}
+        <p class="small text-secondary mb-2">Сортировка применяется ко всем найденным позициям. Выгрузка содержит текущую страницу.</p>
+        {% include 'spares/journal_pagination.html' with pagination_label='Страницы остатков' %}
         <div class="table-responsive">
           <table class="table table-hover align-middle report-datatable stock-table" role="table"
-                 data-stock-workspace data-export-title="Остатки запчастей">
+                 data-stock-workspace data-server-paginated data-export-title="Остатки запчастей — текущая страница">
             <thead>
               <tr>
                 <th scope="col">Запчасть</th>
@@ -104,6 +108,7 @@
                        aria-label="Карточка движения · {{ stock.spare.name }} · {{ stock.warehouse }}">
                       {{ stock.spare.name }}
                     </a>
+                    <span class="d-block small text-secondary fw-normal">{{ stock.spare.category_name }}{% if stock.spare.category_needs_review %} · категория на проверке{% endif %}</span>
                   </th>
                   <td role="cell" data-label="Артикул">{{ stock.spare.sku|default_if_none:"" }}</td>
                   <td role="cell" data-label="Склад">{{ stock.warehouse }}</td>
@@ -175,6 +180,7 @@
             </tbody>
           </table>
         </div>
+        {% include 'spares/journal_pagination.html' with pagination_label='Страницы остатков' %}
       {% else %}
         <div class="stock-empty">
           {% if form.errors %}

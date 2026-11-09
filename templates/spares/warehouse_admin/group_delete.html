@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+
+{% block title %}Удалить группу складов{% endblock %}
+
+{% block content %}
+<main class="workspace">
+  <div class="page-heading"><div><p class="eyebrow mb-2">Управление</p><h1>Удалить группу складов</h1></div></div>
+  <form method="post" class="workspace-panel col-12 col-lg-7 p-3 p-lg-4">
+    {% csrf_token %}
+    <p>Удалить группу «{{ object.name }}»?</p>
+    <p class="muted-copy">Ответственные потеряют доступ через эту группу. Сами склады, сотрудники и документы сохранятся.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-danger">Удалить группу</button>
+      <a class="btn btn-outline-secondary" href="{% url 'warehouse_admin:groups' %}">Отмена</a>
+    </div>
+  </form>
+</main>
+{% endblock %}

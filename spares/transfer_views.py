@@ -9,6 +9,8 @@ from django.urls import reverse
 from django.utils.functional import cached_property
 from django.views.generic import DeleteView, DetailView, FormView, ListView
 
+from .pagination import BoundedPaginationMixin
+
 from .forms import JournalFilterForm
 from .models import Stock
 from .operation_views import OperationCancellationForm, redirect_to_pending_request
@@ -18,19 +20,19 @@ from .request_operations import serialize_form_data
 from .request_services import submit_stock_request
 from .transfer_forms import TransferForm
 from .transfer_models import StockTransfer, cancel_transfer
+from .warehouse_access import WarehouseScopedViewMixin, filter_warehouse_queryset
 
 
-class TransferReadMixin(LoginRequiredMixin, PermissionRequiredMixin):
+class TransferReadMixin(WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Определяет право просмотра и набор связей для страниц перемещений."""
     permission_required = 'spares.view_stocktransfer'
     queryset = StockTransfer.objects.select_related('spare', 'company', 'measure', 'from_warehouse', 'to_warehouse')
 
 
-class TransferListView(TransferReadMixin, ListView):
+class TransferListView(BoundedPaginationMixin, TransferReadMixin, ListView):
     """Показывает журнал перемещений с поиском и фильтрацией по датам."""
     template_name = 'spares/transfers/list.html'
     context_object_name = 'entries'
-    paginate_by = 30
 
     @cached_property
     def filters(self):
@@ -79,7 +81,7 @@ class TransferCancelView(CurrentPermissionPostMixin, TransferReadMixin, DeleteVi
         return HttpResponseRedirect(reverse('transfers:detail', args=[self.object.pk]))
 
 
-class TransferCreateView(CurrentPermissionPostMixin, LoginRequiredMixin, PermissionRequiredMixin, FormView):
+class TransferCreateView(WarehouseScopedViewMixin, CurrentPermissionPostMixin, LoginRequiredMixin, PermissionRequiredMixin, FormView):
     """Принимает заявку на перемещение или сразу проводит его по правам автора."""
     permission_required = ('spares.add_stocktransfer', 'spares.add_stockrequest')
     template_name = 'spares/transfers/form.html'
@@ -90,7 +92,7 @@ class TransferCreateView(CurrentPermissionPostMixin, LoginRequiredMixin, Permiss
         initial = super().get_initial()
         stock_id = self.request.GET.get('stock', '')
         if stock_id.isdecimal() and len(stock_id) <= 18:
-            initial['source'] = Stock.objects.filter(
+            initial['source'] = filter_warehouse_queryset(Stock.objects.all(), self.request.user).filter(
                 pk=int(stock_id), actual_balance__gt=0,
             ).values_list('pk', flat=True).first()
         return initial

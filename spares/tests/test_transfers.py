@@ -15,6 +15,7 @@ from spares.models import Company, Contractors, MeasureMeasurement, Movement, Re
 from spares.request_models import StockRequest
 from spares.request_services import approve_stock_request
 from spares.transfer_models import StockTransfer, cancel_transfer, post_transfer
+from spares.tests.scopes import assign_warehouses
 
 
 class TransferTests(TestCase):
@@ -35,6 +36,7 @@ class TransferTests(TestCase):
             date=timezone.localdate(), quantity=10, price=Decimal('45.50'),
         )
         cls.source = Stock.matching(cls.receipt).get()
+        assign_warehouses(cls.actor, cls.source_warehouse, cls.destination)
 
     def transfer(self, **overrides):
         """Проводит тестовое перемещение с возможностью переопределить реквизиты."""
@@ -105,6 +107,7 @@ class TransferTests(TestCase):
         """Проверяет запрет отмены при недостатке количества на складе назначения."""
         transfer = self.transfer()
         third_warehouse = Warehouses.objects.create(name='Резерв')
+        assign_warehouses(self.actor, third_warehouse)
         self.transfer(source=self.destination_stocks().get(), destination=third_warehouse, quantity=1)
 
         with self.assertRaisesMessage(ValidationError, 'Количество превышает доступный остаток.'):
@@ -191,6 +194,7 @@ class TransferTests(TestCase):
         self.assertFalse(self.destination_stocks().exists())
 
         reviewer = get_user_model().objects.create_user('transfer-reviewer')
+        assign_warehouses(reviewer, self.source_warehouse, self.destination)
         reviewer.user_permissions.add(Permission.objects.get(
             content_type__app_label='spares', codename='approve_stockrequest',
         ))

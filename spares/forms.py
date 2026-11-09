@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.forms.models import ModelChoiceIteratorValue
 
 from .models import MachineWorker, Receipt, Stock, WriteOff
+from .choice_widgets import RemoteChoiceSelect
 
 
 class ReceiptForm(forms.ModelForm):
@@ -18,7 +19,10 @@ class ReceiptForm(forms.ModelForm):
             'spare', 'measure', 'company', 'date', 'warehouse', 'quantity',
             'price', 'invoice_number', 'contractor',
         )
-        widgets = {'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})}
+        widgets = {
+            'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'spare': RemoteChoiceSelect('spares'),
+        }
 
 
 class StockForm(forms.ModelForm):
@@ -39,6 +43,7 @@ class StockForm(forms.ModelForm):
             'spare', 'warehouse', 'company', 'measure', 'price',
             'actual_balance', 'plan',
         )
+        widgets = {'spare': RemoteChoiceSelect('spares')}
 
 
 class WriteOffForm(forms.ModelForm):
@@ -49,7 +54,7 @@ class WriteOffForm(forms.ModelForm):
         ),
         label='Остаток на складе',
         help_text='Доступное количество указано в строке остатка.',
-        widget=forms.Select(attrs={'class': 'warehouse-choice'}),
+        widget=RemoteChoiceSelect('stock'),
     )
     machine_list = forms.ModelChoiceField(
         queryset=MachineWorker.objects.select_related('worker', 'machine', 'trailer').order_by(
@@ -113,7 +118,7 @@ class OperationReceiptForm(ReceiptForm):
         labels = {'spare': 'Запчасть', 'measure': 'Единица измерения', 'price': 'Цена за единицу'}
 
 
-class StockChoiceSelect(forms.Select):
+class StockChoiceSelect(RemoteChoiceSelect):
     """Передаёт доступное количество и цену в данных варианта выбора."""
 
     original_stock_id = None

@@ -64,7 +64,7 @@
             </li>
           {% endfor %}
         </ol>
-        {% if is_paginated %}
+        {% if page_obj %}
           {% include 'spares/journal_pagination.html' with pagination_label='Страницы корректировок' %}
         {% endif %}
       </section>

@@ -31,7 +31,7 @@
             </div>
           {% else %}
             <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {% if field.field.widget.template_name == 'django/forms/widgets/select.html' %}
+            {% if field.field.widget.template_name == 'django/forms/widgets/select.html' or field.name == 'warehouse_groups' %}
               {{ field|addclass:'form-select' }}
             {% else %}
               {{ field|addclass:'form-control' }}
@@ -41,6 +41,7 @@
           {% if field.errors %}<div class="text-danger">{{ field.errors }}</div>{% endif %}
         </div>
       {% endfor %}
+      {% if form.warehouse_groups %}<p class="form-text">Нужной группы нет? <a href="{% url 'warehouse_admin:group_add' %}">Добавить группу складов</a>.</p>{% endif %}
       <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">Сохранить</button>
         <a class="btn btn-outline-secondary" href="{% url 'warehouse_admin:users' %}">Отмена</a>

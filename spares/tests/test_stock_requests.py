@@ -10,6 +10,8 @@ from django.urls import reverse
 
 from spares.request_models import StockRequest
 from spares.request_services import approve_stock_request, reject_stock_request, submit_stock_request
+from spares.models import Warehouses
+from spares.tests.scopes import assign_warehouses
 
 
 class StockRequestTests(TestCase):
@@ -28,12 +30,17 @@ class StockRequestTests(TestCase):
         }
         for actor in (cls.operator, cls.other_operator):
             actor.user_permissions.add(cls.permissions['add_stockrequest'], cls.permissions['view_stockrequest'])
-        cls.reviewer.user_permissions.add(*cls.permissions.values())
+        cls.reviewer.user_permissions.add(*(cls.permissions[name] for name in (
+            'add_stockrequest', 'view_stockrequest', 'approve_stockrequest',
+        )))
+        cls.warehouse = Warehouses.objects.create(name='Склад заявок')
+        for actor in (cls.operator, cls.other_operator, cls.reviewer):
+            assign_warehouses(actor, cls.warehouse)
 
     def _submit(self, *, actor=None, title='Подшипники на склад', payload=None):
         """Подаёт заявку на приход с указанным автором и реквизитами."""
         return submit_stock_request(
-            StockRequest.Kind.RECEIPT, {'quantity': '2.00'} if payload is None else payload,
+            StockRequest.Kind.RECEIPT, {'warehouse': self.warehouse.pk, **({'quantity': '2.00'} if payload is None else payload)},
             actor=actor if actor is not None else self.operator, title=title,
         )
 

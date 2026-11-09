@@ -8,6 +8,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
+
+from spares.tests.scopes import assign_warehouses
 from django.utils import timezone
 
 from spares.invoice_services import post_receipt_invoice
@@ -37,6 +39,8 @@ class StockCardTests(TestCase):
         company = Company.objects.create(name='Фирма')
         warehouse = Warehouses.objects.create(name='Основной склад')
         destination = Warehouses.objects.create(name='Резервный склад')
+        for actor in (cls.reader, cls.staff, cls.no_stock):
+            assign_warehouses(actor, warehouse, destination)
         contractor = Contractors.objects.create(name='Поставщик')
         worker = Workers.objects.create(name='Получатель')
         spare = Spares.objects.create(name='Фильтр', sku='CARD-001')

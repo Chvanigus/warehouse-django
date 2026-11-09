@@ -1,9 +1,46 @@
-<nav class="operation-pagination" aria-label="{{ pagination_label }}">
-  {% if page_obj.has_previous %}
-    <a class="btn btn-sm btn-outline-secondary" href="{% querystring page=page_obj.previous_page_number %}">Назад</a>
+{% if page_obj %}
+<nav class="warehouse-pagination" aria-label="{{ pagination_label|default:'Страницы списка' }}">
+  <div class="pagination-summary">
+    <span>Показано {{ page_obj.start_index }}–{{ page_obj.end_index }} из {{ page_obj.paginator.count }}</span>
+    <span class="text-secondary">Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+  </div>
+  {% if page_obj.has_other_pages %}
+    <ul class="pagination pagination-sm mb-0">
+      <li class="page-item{% if not page_obj.has_previous %} disabled{% endif %}">
+        {% if page_obj.has_previous %}<a class="page-link" href="{% querystring page=1 %}" aria-label="Первая страница">«</a>
+        {% else %}<span class="page-link" aria-hidden="true">«</span>{% endif %}
+      </li>
+      <li class="page-item{% if not page_obj.has_previous %} disabled{% endif %}">
+        {% if page_obj.has_previous %}<a class="page-link" href="{% querystring page=page_obj.previous_page_number %}" rel="prev" aria-label="Предыдущая страница">‹</a>
+        {% else %}<span class="page-link" aria-hidden="true">‹</span>{% endif %}
+      </li>
+      {% for number in page_numbers %}
+        {% if number == page_ellipsis %}
+          <li class="page-item pagination-ellipsis"><span class="page-link">…</span></li>
+        {% elif number == page_obj.number %}
+          <li class="page-item active"><span class="page-link" aria-current="page" aria-label="Страница {{ number }}">{{ number }}</span></li>
+        {% else %}
+          <li class="page-item"><a class="page-link" href="{% querystring page=number %}" aria-label="Страница {{ number }}">{{ number }}</a></li>
+        {% endif %}
+      {% endfor %}
+      <li class="page-item{% if not page_obj.has_next %} disabled{% endif %}">
+        {% if page_obj.has_next %}<a class="page-link" href="{% querystring page=page_obj.next_page_number %}" rel="next" aria-label="Следующая страница">›</a>
+        {% else %}<span class="page-link" aria-hidden="true">›</span>{% endif %}
+      </li>
+      <li class="page-item{% if not page_obj.has_next %} disabled{% endif %}">
+        {% if page_obj.has_next %}<a class="page-link" href="{% querystring page=page_obj.paginator.num_pages %}" aria-label="Последняя страница">»</a>
+        {% else %}<span class="page-link" aria-hidden="true">»</span>{% endif %}
+      </li>
+    </ul>
   {% endif %}
-  <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}
-    <a class="btn btn-sm btn-outline-secondary" href="{% querystring page=page_obj.next_page_number %}">Далее</a>
-  {% endif %}
+  <form method="get" class="pagination-size">
+    {% for name, values in request.GET.lists %}{% if name != 'page' and name != 'page_size' %}{% for value in values %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% endif %}{% endfor %}
+    <label>Строк на странице
+      <select name="page_size" class="form-select form-select-sm">
+        {% for size in page_sizes %}<option value="{{ size }}"{% if selected_page_size == size %} selected{% endif %}>{{ size }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn btn-sm btn-outline-secondary" type="submit">Применить</button>
+  </form>
 </nav>
+{% endif %}
