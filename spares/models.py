@@ -11,6 +11,8 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from spares.database_lock import lock_warehouse_writes
+from spares.name_normalization import normalize_spare_name, spare_name_key
+from spares.spare_identity import ARCHIVED_ALIAS_NAME_MESSAGE, DUPLICATE_NAME_MESSAGE, SpareQuerySet, refresh_name_guards
 from spares.mixins import (
     CompanyMixin,
     MachinesWorkersTrailersMixin,
@@ -20,7 +22,7 @@ from spares.mixins import (
     SpareMixin,
     WarehouseMixin,
 )
-from spares.validators import load_operation_actor, require_operation_actor, validate_posting_date
+from spares.validators import load_operation_actor, require_active_spare, require_operation_actor, validate_posting_date
 from spares.warehouse_access import require_warehouse_access
 
 
@@ -67,6 +69,14 @@ class Spares(NameMixin):
     """Справочная запчасть с необязательным уникальным артикулом."""
 
     sku = models.CharField(max_length=64, blank=True, null=True, unique=True, verbose_name='Артикул')
+    merged_into = models.ForeignKey(
+        'self', null=True, blank=True, editable=False, on_delete=models.PROTECT,
+        related_name='merged_aliases', verbose_name='Объединена с запчастью',
+    )
+    name_key = models.CharField(max_length=64, editable=False, db_index=True)
+    name_guard = models.CharField(max_length=64, null=True, blank=True, editable=False)
+    legacy_name_collision = models.BooleanField(default=False, editable=False, verbose_name='Старый дубль названия')
+    objects = SpareQuerySet.as_manager()
     category = models.ForeignKey(
         SpareCategory, null=True, blank=True, on_delete=models.PROTECT,
         related_name='spares', verbose_name='Категория',
@@ -106,18 +116,126 @@ class Spares(NameMixin):
     def clean_fields(self, exclude=None):
         """Нормализовать артикул перед модельной проверкой полей и уникальности."""
         self.sku = self.normalize_sku(self.sku)
+        if 'name' not in (exclude or ()):
+            self._prepare_name_identity(self._previous_identity())
         super().clean_fields(exclude=exclude)
 
-    def save(self, *args, **kwargs):
-        """Проверить нормализованный артикул при любом сохранении запчасти."""
+    def _previous_identity(self, using=None, lock=False):
+        """Прочитать прежнюю идентичность, сохраняя видимость архивных источников."""
+        if self.pk is None:
+            return None
+        queryset = type(self).objects.using(using or self._state.db or router.db_for_read(type(self)))
+        if lock:
+            queryset = queryset.select_for_update()
+        return queryset.filter(pk=self.pk).first()
+
+    def _prepare_name_identity(self, previous):
+        """Вычислить служебный ключ, сохранив неизменённые исторические коллизии."""
+        self.name = self._meta.get_field('name').clean(self.name, self)
+        if not normalize_spare_name(self.name):
+            raise ValidationError({'name': 'Укажите непустое название запчасти.'})
+        self.name_key = spare_name_key(self.name)
+        if previous is not None and previous.name_key == self.name_key:
+            self.name_guard = previous.name_guard
+            self.legacy_name_collision = previous.legacy_name_collision
+        else:
+            self.name_guard = self.name_key
+            self.legacy_name_collision = False
+        if self.merged_into_id is not None:
+            self.name_guard = None
+            self.legacy_name_collision = False
+
+    def _validate_name_available(self, previous, using):
+        """Не допускать новый дубль, разрешая обычную правку неизменённой старой строки."""
+        if self.merged_into_id is not None or (previous is not None and previous.name_key == self.name_key):
+            return
+        if type(self).objects.using(using).active().filter(name_key=self.name_key).exclude(pk=self.pk).exists():
+            raise ValidationError({'name': DUPLICATE_NAME_MESSAGE})
+        if type(self).objects.using(using).filter(
+            name_key=self.name_key, merged_into__isnull=False,
+        ).exclude(merged_into_id=self.pk).exists():
+            raise ValidationError({'name': ARCHIVED_ALIAS_NAME_MESSAGE})
+
+    def prepare_new_identity(self):
+        """Подготовить новую запись для безопасной пакетной вставки."""
+        if self.merged_into_id is not None or self.legacy_name_collision:
+            raise ValidationError('Новые записи не могут быть архивными или историческими дублями.')
+        self._prepare_name_identity(None)
         self.sku = self._meta.get_field('sku').clean(self.normalize_sku(self.sku), self)
-        super().save(*args, **kwargs)
+
+    def clean(self):
+        """Показать ошибку совпадения имени в обычных формах и административном интерфейсе."""
+        super().clean()
+        previous = self._previous_identity()
+        self._validate_name_available(previous, self._state.db or router.db_for_read(type(self)))
+
+    def save(self, *args, **kwargs):
+        """Сериализовать создание и переименование с объединением и уникальным держателем имени."""
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            update_fields = set(update_fields)
+            if not update_fields:
+                return
+            if update_fields.intersection({'merged_into', 'merged_into_id', 'name_key', 'name_guard', 'legacy_name_collision'}):
+                raise ValidationError('Служебное состояние номенклатуры меняется только при объединении.')
+        with transaction.atomic(using=using):
+            lock_warehouse_writes(using)
+            previous = self._previous_identity(using, lock=True)
+            if self.merged_into_id != (previous.merged_into_id if previous else None):
+                raise ValidationError('Объединение выполняется только через специальный сервис.')
+            name_written = previous is None or update_fields is None or 'name' in update_fields
+            sku_written = previous is None or update_fields is None or 'sku' in update_fields
+            if previous is not None and previous.merged_into_id is not None and (
+                (name_written and self.name != previous.name) or (sku_written and self.normalize_sku(self.sku) != previous.sku)
+            ):
+                raise ValidationError('Название и артикул объединённой записи сохраняются для истории.')
+            old_key = previous.name_key if previous else None
+            if name_written:
+                self._prepare_name_identity(previous)
+                self._validate_name_available(previous, using)
+                if update_fields is not None:
+                    update_fields.update({'name_key', 'name_guard', 'legacy_name_collision'})
+                    kwargs['update_fields'] = update_fields
+            elif previous is not None:
+                self.name_key, self.name_guard = previous.name_key, previous.name_guard
+                self.legacy_name_collision = previous.legacy_name_collision
+            self.sku = self._meta.get_field('sku').clean(self.normalize_sku(self.sku), self)
+            super().save(*args, **kwargs)
+            if old_key is not None and old_key != self.name_key:
+                refresh_name_guards({old_key}, using)
+
+    def delete(self, using=None, keep_parents=False):
+        """Сохранить архивные алиасы и держатель имени оставшихся старых дублей."""
+        using = using or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            lock_warehouse_writes(using)
+            previous = self._previous_identity(using, lock=True)
+            if previous is not None and previous.merged_into_id is not None:
+                raise models.ProtectedError('Объединённые записи сохраняются для истории.', {self})
+            key = previous.name_key if previous else self.name_key
+            result = super().delete(using=using, keep_parents=keep_parents)
+            refresh_name_guards({key}, using)
+            return result
 
     class Meta:
         """Задать отображаемые названия запчастей."""
 
         verbose_name_plural = 'Запчасти'
         verbose_name = 'Запчасть'
+        base_manager_name = 'objects'
+        permissions = [('merge_spares', 'Может объединять дубли запчастей')]
+        constraints = [
+            models.UniqueConstraint(fields=('name_guard',), name='spare_active_name_guard_unique'),
+            models.CheckConstraint(condition=~models.Q(name_key=''), name='spare_name_key_nonempty'),
+            models.CheckConstraint(condition=(
+                models.Q(merged_into__isnull=False, name_guard__isnull=True, legacy_name_collision=False)
+                | models.Q(merged_into__isnull=True, name_guard__isnull=True, legacy_name_collision=True)
+                | models.Q(merged_into__isnull=True, name_guard__isnull=False,
+                           legacy_name_collision=False, name_guard=models.F('name_key'))
+            ), name='spare_name_guard_state'),
+            models.CheckConstraint(condition=~models.Q(merged_into=models.F('pk')), name='spare_merge_not_self'),
+        ]
 
 
 class Warehouses(NameMixin):
@@ -281,6 +399,8 @@ class StockOperation(CompanyMixin, SpareMixin, MeasureMixin, WarehouseMixin, Pri
 
     def _validate_posting(self, previous, using, update_fields):
         """Проверить состояние документа, дату и отсутствие дублирующей накладной."""
+        spare_id = self.spare_id if previous is None or update_fields is None or {'spare', 'spare_id'} & update_fields else previous.spare_id
+        require_active_spare(spare_id, using)
         if self.cancelled_at is not None or (previous is not None and previous.cancelled_at is not None):
             raise ValidationError('Отменённый документ нельзя изменить.')
         if previous is None or (
@@ -496,6 +616,8 @@ class Stock(CompanyMixin, SpareMixin, MeasureMixin, WarehouseMixin, PriceMixin):
         with transaction.atomic(using=using):
             lock_warehouse_writes(using)
             previous = Stock.objects.using(using).select_for_update().filter(pk=self.pk).first()
+            spare_id = self.spare_id if previous is None or update_fields is None or {'spare', 'spare_id'} & update_fields else previous.spare_id
+            require_active_spare(spare_id, using)
             self._validate_key(previous, using, update_fields)
             if update_fields is None or previous is None:
                 balance, inventory, book = self.actual_balance, self.inventory, self.inventory_book_balance
@@ -656,3 +778,4 @@ from .request_models import StockRequest
 from .threshold_models import StockMinimum
 from .transfer_models import StockTransfer
 from .access_models import WarehouseGroup
+from .merge_models import SpareMergeAudit

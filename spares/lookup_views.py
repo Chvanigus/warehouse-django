@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.views import View
 
 from .models import Spares, Stock
+from .spare_search import matching_spare
 from .warehouse_access import filter_warehouse_queryset
 
 
@@ -47,9 +48,10 @@ class StockLookupView(LookupView):
             if not warehouse.isascii() or not warehouse.isdecimal() or len(warehouse) > 18:
                 return queryset.none()
             queryset = queryset.filter(warehouse_id=warehouse)
-        pattern = escape(self.request.GET.get('q', '').strip()[:100])
-        if pattern:
-            queryset = queryset.filter(Q(spare__name__iregex=pattern) | Q(spare__sku__iregex=pattern)
+        query = self.request.GET.get('q', '').strip()[:100]
+        if query:
+            pattern = escape(query)
+            queryset = queryset.filter(matching_spare(query, 'spare')
                                        | Q(warehouse__name__iregex=pattern) | Q(company__name__iregex=pattern))
         return queryset.select_related('spare', 'warehouse', 'company', 'measure').order_by(
             'spare__name', 'warehouse__name', 'company__name', 'price', 'pk',
@@ -76,8 +78,8 @@ class SpareLookupView(LookupView):
 
     def get_queryset(self):
         """Возвращает стабильный порядок буквальных совпадений без загрузки всех запчастей."""
-        queryset = Spares.objects.all()
-        pattern = escape(self.request.GET.get('q', '').strip()[:100])
-        if pattern:
-            queryset = queryset.filter(Q(name__iregex=pattern) | Q(sku__iregex=pattern))
+        queryset = Spares.objects.active()
+        query = self.request.GET.get('q', '').strip()[:100]
+        if query:
+            queryset = queryset.filter(matching_spare(query))
         return queryset.order_by('name', 'pk')

@@ -34,3 +34,11 @@ def validate_posting_date(value):
     """Запретить проведение документа будущей датой по местному времени."""
     if value > timezone.localdate():
         raise ValidationError('Дата проведения не может быть в будущем.')
+
+
+def require_active_spare(spare_id, using='default'):
+    """Запрещает новые ссылки на архивный ID под общей блокировкой складской записи."""
+    from django.apps import apps
+    spare_model = apps.get_model('spares', 'Spares')
+    if spare_model.objects.using(using).filter(pk=spare_id, merged_into__isnull=False).exists():
+        raise ValidationError('Запчасть уже объединена. Выберите действующую основную запись.')

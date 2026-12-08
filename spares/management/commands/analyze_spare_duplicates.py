@@ -46,7 +46,7 @@ class Command(BaseCommand):
                 if not isinstance(records, list):
                     raise ValueError('ожидается список запчастей')
             else:
-                records = list(Spares.objects.order_by('pk').values('id', 'name', 'sku'))
+                records = list(Spares.objects.active().order_by('pk').values('id', 'name', 'sku'))
                 stocks = list(Stock.objects.order_by('pk').values(
                     'id', *Stock.key_fields, 'input_quantity', 'output_quantity', 'actual_balance',
                 ))

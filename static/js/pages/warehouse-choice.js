@@ -13,7 +13,10 @@
         options.ajax = {
           url: this.dataset.lookupUrl, dataType: 'json', delay: 250,
           data: params => ({q: params.term || '', page: params.page || 1}),
-          processResults: data => ({results: data.results, pagination: {more: data.more}}),
+          processResults: data => ({
+            results: this.dataset.showId ? data.results.map(item => ({...item, text: `${item.text} · ID ${item.id}`})) : data.results,
+            pagination: {more: data.more},
+          }),
         };
         select.on('select2:select', function updateChoicePreview(event) {
           const item = event.params.data;

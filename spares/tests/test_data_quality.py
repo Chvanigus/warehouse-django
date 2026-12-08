@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from spares.models import Company, SpareCategory, Spares, Stock, Warehouses
 from spares.tests.scopes import assign_warehouses
+from spares.tests.spare_fixtures import create_legacy_spares, legacy_spare
 
 
 class DataQualityTests(TestCase):
@@ -28,8 +29,8 @@ class DataQualityTests(TestCase):
         assign_warehouses(cls.stock_reader, cls.warehouse)
         company = Company.objects.create(name='Фирма качества')
         cls.first = Spares.objects.create(name='Деталь качества', sku='QUALITY-1')
-        Spares.objects.create(name='Деталь качества', sku='QUALITY-2')
-        Spares.objects.create(name='  ДЕТАЛЬ   КАЧЕСТВА  ', sku='QUALITY-3')
+        legacy_spare(name='Деталь качества', sku='QUALITY-2')
+        legacy_spare(name='  ДЕТАЛЬ   КАЧЕСТВА  ', sku='QUALITY-3')
         unknown = SpareCategory.objects.get(code='unknown')
         Spares.objects.create(name='Неизвестная категория', category=unknown, category_needs_review=False)
         known = SpareCategory.objects.create(name='Категория качества', code='quality-test')
@@ -98,8 +99,8 @@ class DataQualityTests(TestCase):
 
     def test_groups_are_paginated_and_each_preview_is_bounded(self):
         """Ограничивает HTML 25 группами и десятью записями даже для очень большого совпадения."""
-        Spares.objects.bulk_create([Spares(name=f'Группа {index:02d}') for index in range(35) for _ in range(2)])
-        Spares.objects.bulk_create([Spares(name='Большая группа') for _ in range(30)])
+        create_legacy_spares([{'name': f'Группа {index:02d}'} for index in range(35) for _ in range(2)])
+        create_legacy_spares([{'name': 'Большая группа'} for _ in range(30)])
         first = self.client.get(self.url, {'page_size': 100})
         self.assertEqual(len(first.context['duplicate_groups']), 25)
         self.assertEqual(first.context['paginator'].per_page, 25)

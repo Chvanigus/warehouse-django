@@ -7,6 +7,7 @@ from core.auth_views import AccountPasswordChangeView
 from spares.adjustment_views import StockAdjustmentListView
 from spares.analytics_views import AnalyticsView
 from spares.data_quality_views import DataQualityView
+from spares.spare_merge_views import SpareMergeConfirmView, SpareMergeSelectView
 from spares.stock_card import StockCardView
 from spares.stock_export import StockExportView
 from spares.turnover_views import TurnoverExportView, TurnoverView
@@ -26,6 +27,8 @@ urlpatterns = [
     path('', WarehouseMainView.as_view(), name='warehouse_main'),
     path('analytics/', AnalyticsView.as_view(), name='analytics'),
     path('data-quality/', DataQualityView.as_view(), name='data_quality'),
+    path('data-quality/merge/', SpareMergeSelectView.as_view(), name='spare_merge'),
+    path('data-quality/merge/confirm/', SpareMergeConfirmView.as_view(), name='spare_merge_confirm'),
     path('analytics/turnover/', TurnoverView.as_view(), name='turnover'),
     path('analytics/turnover/export/', TurnoverExportView.as_view(), name='turnover_export'),
     path('login/', auth_views.LoginView.as_view(

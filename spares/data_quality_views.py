@@ -4,13 +4,15 @@ from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMix
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
 from django.utils.functional import cached_property
+from django.urls import reverse
 from django.views.generic import ListView
 
 from .classification import find_name_duplicates
 from .management.commands.analyze_spare_duplicates import stock_duplicate_groups
 from .models import Spares, Stock
 from .pagination import BoundedPaginationMixin
-from .warehouse_access import filter_warehouse_queryset
+from .spare_suggestions import similar_name_groups
+from .warehouse_access import filter_warehouse_queryset, is_director
 
 
 class DataQualityView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequiredMixin, ListView):
@@ -25,11 +27,21 @@ class DataQualityView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequ
         return self.request.user.has_perm('spares.view_spares') or self.request.user.has_perm('spares.view_stock')
 
     @cached_property
+    def spare_records(self):
+        """Загружает действующие названия один раз для точных групп и ручных подсказок."""
+        return list(Spares.objects.active().order_by('pk').values('id', 'name', 'sku'))
+
+    @cached_property
     def name_groups(self):
         """Использует тот же анализ точных и нормализованных имён, что команда отчёта."""
         if not self.request.user.has_perm('spares.view_spares'):
             return {}
-        return find_name_duplicates(Spares.objects.order_by('pk').values('id', 'name', 'sku').iterator(chunk_size=500))
+        return find_name_duplicates(self.spare_records)
+
+    @cached_property
+    def similar_groups(self):
+        """Показывает консервативные подсказки только по отдельному запросу пользователя."""
+        return similar_name_groups(self.spare_records)
 
     @cached_property
     def stock_groups(self):
@@ -55,6 +67,8 @@ class DataQualityView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequ
             return self.stock_groups
         if self.kind in ('exact_name', 'normalized_name') and self.request.user.has_perm('spares.view_spares'):
             return self.name_groups[self.kind]
+        if self.kind == 'similar_name' and self.request.user.has_perm('spares.view_spares'):
+            return self.similar_groups
         raise PermissionDenied
 
     def get_context_data(self, **kwargs):
@@ -62,12 +76,14 @@ class DataQualityView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequ
         context = super().get_context_data(**kwargs)
         can_spares = self.request.user.has_perm('spares.view_spares')
         can_stock = self.request.user.has_perm('spares.view_stock')
+        can_merge = can_spares and self.request.user.has_perm('spares.merge_spares') and not is_director(self.request.user)
         context.update(kind=self.kind, can_view_spares=can_spares, can_view_stock=can_stock,
+                       can_merge_spares=can_merge,
                        exact_count=len(self.name_groups.get('exact_name', [])),
                        normalized_count=len(self.name_groups.get('normalized_name', [])),
                        stock_duplicate_count=len(self.stock_groups), page_sizes=(25,))
         if can_spares:
-            context['category_counts'] = Spares.objects.aggregate(
+            context['category_counts'] = Spares.objects.active().aggregate(
                 unknown=Count('pk', filter=Q(category__isnull=True) | Q(category__code='unknown')),
                 review=Count('pk', filter=Q(category_needs_review=True)),
             )
@@ -84,5 +100,9 @@ class DataQualityView(BoundedPaginationMixin, LoginRequiredMixin, PermissionRequ
             ).in_bulk()
             for group in groups:
                 group['preview'] = [stocks[item['id']] for item in group['preview'] if item['id'] in stocks]
+        elif can_merge:
+            for group in groups:
+                ids = [item['id'] for item in group['items']]
+                group['merge_url'] = reverse('spares:spare_merge', query={'target': ids[0], 'sources': ids[1:22]})
         context['duplicate_groups'] = groups
         return context

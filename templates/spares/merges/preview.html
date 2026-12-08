@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Проверка объединения запчастей{% endblock %}
+{% block content %}
+<main class="workspace">
+  <div class="page-heading">
+    <div><p class="eyebrow">Объединение дублей · предварительная проверка</p><h1>Проверьте объединение</h1></div>
+    <a class="btn btn-outline-secondary" href="{{ selection_url }}">Изменить выбор</a>
+  </div>
+  <section class="workspace-panel p-3 p-lg-4 mb-3" aria-labelledby="merge-target">
+    <h2 class="h5" id="merge-target">Основная запчасть — сохранится</h2>
+    <p class="fw-semibold text-break mb-1">{{ preview.target.name }} <span class="text-secondary">· ID {{ preview.target.id }}</span></p>
+    <dl class="row small mb-0 mt-3">
+      <dt class="col-sm-3">Артикул</dt><dd class="col-sm-9">{{ preview.target.sku|default_if_none:'Не указан'|default:'Не указан' }}</dd>
+      <dt class="col-sm-3">Категория</dt><dd class="col-sm-9">{{ preview.target.category_name|default:'Не определено' }}{% if preview.target.category_needs_review %} · требует проверки{% endif %}</dd>
+    </dl>
+    <p class="small muted-copy mb-0">ID, название, артикул и категория основной записи сохранятся. Названия и артикулы дублей останутся в архиве и будут доступны для поиска.</p>
+    {% if preview.target.aliases %}<details class="mt-3"><summary>Уже объединённые имена: {{ preview.target.aliases|length }}</summary><ul class="small mt-2 mb-0">{% for alias in preview.target.aliases|slice:':10' %}<li>{{ alias.name }} · ID {{ alias.id }}{% if alias.sku %} · {{ alias.sku }}{% endif %}</li>{% endfor %}</ul>{% if preview.target.aliases|length > 10 %}<p class="small muted-copy mb-0">Показаны первые 10 имён.</p>{% endif %}</details>{% endif %}
+  </section>
+  <section class="workspace-panel p-3 p-lg-4 mb-3" aria-labelledby="merge-sources">
+    <h2 class="h5" id="merge-sources">Дубли — перейдут в архив</h2>
+    <p class="small muted-copy d-sm-none">Таблицу можно прокручивать по горизонтали.</p>
+    <div class="table-responsive" tabindex="0" aria-label="Записи-дубли"><table class="table merge-source-table align-middle mb-0">
+      <thead><tr><th scope="col">ID</th><th scope="col">Название</th><th scope="col">Артикул</th><th scope="col">Категория</th></tr></thead>
+      <tbody>{% for item in preview.sources %}<tr><td>{{ item.id }}</td><th scope="row" class="fw-normal text-break">{{ item.name }}{% if item.aliases %}<details class="small mt-2"><summary>Уже объединённые имена: {{ item.aliases|length }}</summary><ul>{% for alias in item.aliases|slice:':10' %}<li>{{ alias.name }} · ID {{ alias.id }}{% if alias.sku %} · {{ alias.sku }}{% endif %}</li>{% endfor %}</ul>{% if item.aliases|length > 10 %}Показаны первые 10 имён.{% endif %}</details>{% endif %}</th><td>{{ item.sku|default_if_none:'Не указан'|default:'Не указан' }}</td><td>{{ item.category_name|default:'Не определено' }}{% if item.category_needs_review %}<span class="d-block small text-secondary">Требует проверки</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small muted-copy mt-3 mb-0">Ссылки на дубли будут перенесены на основную запись. Документы и отдельные складские строки сохранят свои ID, количества, цены и суммы; остатки не складываются.</p>
+  </section>
+  <div class="row g-3 mb-3">
+    <div class="col-12 col-lg-6"><section class="workspace-panel p-3 p-lg-4 h-100" aria-labelledby="merge-references">
+      <h2 class="h5" id="merge-references">Затронутые связи</h2>
+      <dl class="mb-0">{% for label, count in preview.references.items %}<div class="d-flex justify-content-between gap-3"><dt class="fw-normal">{{ label|capfirst }}</dt><dd class="fw-semibold">{{ count }}</dd></div>{% empty %}<div><dt class="visually-hidden">Связи</dt><dd class="muted-copy mb-0">Документов и складских ссылок нет.</dd></div>{% endfor %}</dl>
+    </section></div>
+    <div class="col-12 col-lg-6"><section class="workspace-panel p-3 p-lg-4 h-100" aria-labelledby="merge-warehouses">
+      <h2 class="h5" id="merge-warehouses">Затронутые склады</h2>
+      <ul class="mb-0">{% for warehouse in warehouses %}<li>{{ warehouse.name }}</li>{% empty %}<li class="muted-copy">Складских ссылок нет.</li>{% endfor %}</ul>
+      <p class="small muted-copy mt-3 mb-0">Проверены права на все склады, где используются выбранные записи. Перед применением проверка повторится.</p>
+    </section></div>
+  </div>
+  {% for warning in preview.warnings %}<div class="alert alert-warning" role="status">{{ warning }}</div>{% endfor %}
+  {% if not preview.can_merge %}
+    <section class="alert alert-danger" role="alert"><h2 class="h6">Объединение заблокировано</h2><ul class="mb-0">{% for blocker in preview.blockers %}<li>{{ blocker }}</li>{% endfor %}</ul></section>
+    <a class="btn btn-outline-secondary" href="{{ selection_url }}">Вернуться к выбору записей</a>
+  {% else %}
+    <form method="post" action="{% url 'spares:spare_merge_confirm' %}" class="workspace-panel p-3 p-lg-4">
+      {% csrf_token %}{{ form.confirmation }}
+      {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+      <label class="form-label" for="{{ form.reason.id_for_label }}">{{ form.reason.label }}</label>
+      {{ form.reason }}<p class="form-text">{{ form.reason.help_text }}</p>
+      {% if form.reason.errors %}<div class="text-danger mb-3" role="alert">{{ form.reason.errors }}</div>{% endif %}
+      <div class="form-check mt-3 mb-2">{{ form.confirmed }}<label class="form-check-label" for="{{ form.confirmed.id_for_label }}">{{ form.confirmed.label }}</label></div>
+      {% if form.confirmed.errors %}<div class="text-danger mb-3" role="alert">{{ form.confirmed.errors }}</div>{% endif %}
+      <p class="small muted-copy mt-3">Объединение сохранится в журнале с вашей учётной записью и причиной. Если данные изменились после этой проверки, потребуется новый просмотр.</p>
+      <button class="btn btn-danger" type="submit">Подтвердить объединение</button>
+      <a class="btn btn-outline-secondary" href="{% url 'spares:data_quality' %}">Отмена</a>
+    </form>
+  {% endif %}
+</main>
+{% endblock %}

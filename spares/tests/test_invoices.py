@@ -14,10 +14,11 @@ from django.utils import timezone
 from openpyxl import Workbook
 
 from spares.invoice_models import ReceiptInvoice
-from spares.invoice_xlsx import HEADERS
+from spares.invoice_xlsx import HEADERS, read_invoice_workbook
 from spares.models import Company, Contractors, MeasureMeasurement, Receipt, Spares, Stock, Warehouses
 from spares.request_models import StockRequest
 from spares.request_services import approve_stock_request
+from spares.spare_merge_services import merge_spares, preview_spare_merge
 from spares.tests.scopes import assign_warehouses
 
 
@@ -74,6 +75,20 @@ class InvoiceWorkflowTests(TestCase):
         ))
         self.client.force_login(user)
         return user
+
+    def test_import_and_search_resolve_old_sku_to_canonical_spare(self):
+        """Использует прежние имя и артикул при импорте и поиске после объединения."""
+        target = Spares.objects.create(name='Фильтр масляный двигателя')
+        preview = preview_spare_merge(target_id=target.pk, source_ids=[self.first.pk], actor=self.user)
+        merge_spares(confirmation=preview['confirmation'], actor=self.user, reason='Сверено по упаковке')
+        stock = Stock.objects.create(spare=target, company=self.company, warehouse=self.warehouse, actual_balance=2)
+
+        lines = read_invoice_workbook(self.workbook([('FL-1', self.first.name, self.measure.name, 1, 2)]))
+        self.assertEqual(lines[0]['spare'], target)
+        result = self.client.get(reverse('lookups:spares'), {'q': 'FL-1'}).json()
+        self.assertEqual([row['id'] for row in result['results']], [target.pk])
+        result = self.client.get(reverse('lookups:stock'), {'q': 'FL-1'}).json()
+        self.assertEqual([row['id'] for row in result['results']], [stock.pk])
 
     def test_manual_invoice_cancels_all_lines_and_preserves_the_document(self):
         """Проверяет создание многострочной накладной и её отмену без потери строк."""

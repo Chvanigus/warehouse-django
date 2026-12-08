@@ -8,10 +8,17 @@ from django.forms.models import ModelChoiceIteratorValue
 
 from .models import MachineWorker, Receipt, Stock, WriteOff
 from .choice_widgets import RemoteChoiceSelect
+from .spare_search import matching_spare
 
 
 class ReceiptForm(forms.ModelForm):
     """Принимает реквизиты и количество простой строки прихода."""
+
+    def __init__(self, *args, **kwargs):
+        """Оставляет в выборе прихода только действующие позиции справочника."""
+        super().__init__(*args, **kwargs)
+        self.fields['spare'].queryset = self.fields['spare'].queryset.active()
+
     class Meta:
         """Определяет модель и редактируемые поля прихода."""
         model = Receipt
@@ -32,6 +39,7 @@ class StockForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         """Закрывает редактирование полей ключа для уже сохранённой позиции."""
         super().__init__(*args, **kwargs)
+        self.fields['spare'].queryset = self.fields['spare'].queryset.active()
         if not self.instance._state.adding:
             for name in self.identity_fields:
                 self.fields[name].disabled = True
@@ -204,7 +212,12 @@ class JournalFilterForm(forms.Form):
             # iregex ищет кириллицу без учёта регистра, а escape сохраняет буквальный поиск.
             pattern = escape(query)
             search = Q()
+            spare_fields = {'spare__name', 'spare__sku'}
+            if spare_fields.intersection(search_fields):
+                search |= matching_spare(query, 'spare')
             for field in search_fields:
+                if field in spare_fields:
+                    continue
                 search |= Q(**{f'{field}__iregex': pattern})
             queryset = queryset.filter(search)
         conditions = {

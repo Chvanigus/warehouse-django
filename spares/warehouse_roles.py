@@ -28,6 +28,7 @@ OPERATOR_PERMISSIONS = READ_PERMISSIONS | {
     'add_stockrequest',
 }
 REVIEWER_PERMISSIONS = OPERATOR_PERMISSIONS | {
+    'merge_spares',
     'approve_stockrequest', 'approve_inventorysheet',
     'delete_receipt', 'delete_writeoff', 'delete_stocktransfer', 'add_stock', 'change_stock',
     'add_stockminimum', 'change_stockminimum', 'delete_stockminimum',

@@ -41,7 +41,7 @@ class Command(BaseCommand):
             }
         else:
             with transaction.atomic():
-                queryset = Spares.objects.select_related('category').order_by('pk')
+                queryset = Spares.objects.active().select_related('category').order_by('pk')
                 if options['apply']:
                     # Только строки Spares: nullable join нельзя блокировать в PostgreSQL.
                     queryset = queryset.select_for_update(of=('self',))

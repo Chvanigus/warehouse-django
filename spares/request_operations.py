@@ -50,6 +50,32 @@ def extract_payload_warehouse_ids(kind, payload):
         return set()
 
 
+def validate_payload_spares_active(kind, payload):
+    """Отклоняет устаревшие формы с архивными справочными ID вместо скрытой замены детали."""
+    from .models import Spares
+    if not isinstance(payload, dict):
+        return
+    if kind == 'receipt':
+        values = [payload.get('spare')]
+    elif kind == 'receipt_invoice':
+        lines = payload.get('lines', [])
+        values = [line.get('spare') for line in lines if isinstance(line, dict)] if isinstance(lines, list) else []
+    else:
+        return
+    ids = set()
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (str, int)):
+            continue
+        try:
+            identifier = int(value)
+        except (ValueError, OverflowError):
+            continue
+        if 0 < identifier <= 2**63 - 1:
+            ids.add(identifier)
+    if Spares.objects.filter(pk__in=ids, merged_into__isnull=False).exists():
+        raise ValidationError('Запчасть уже объединена. Обновите форму и выберите действующую основную запись.')
+
+
 def _serialize_value(value):
     """Преобразует модель, дату или точное число для хранения в JSON."""
     if isinstance(value, Model):
@@ -133,6 +159,7 @@ def apply_request(kind, payload, actor):
         raise ValidationError('Неизвестный вид складской заявки.')
     actor = load_operation_actor(actor, 'Для проведения заявки нужен действующий автор.')
     require_warehouse_access(actor, *extract_payload_warehouse_ids(kind, payload), write=True)
+    validate_payload_spares_active(kind, payload)
     try:
         return operation(payload, actor)
     except (IntegrityError, KeyError, TypeError, ValueError) as error:

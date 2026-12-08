@@ -2,10 +2,10 @@
 
 import calendar
 from datetime import date
-from re import escape
 
 from django import forms
 from django.db.models import Q
+from .spare_search import matching_spare
 
 from spares.models import Company, Contractors, Machines, SpareCategory, Trailers, Warehouses
 
@@ -159,8 +159,7 @@ class StockGroupFilterForm(forms.Form):
 
         filters = self.cleaned_data
         if filters['q']:
-            pattern = escape(filters['q'])
-            queryset = queryset.filter(Q(spare__name__iregex=pattern) | Q(spare__sku__iregex=pattern))
+            queryset = queryset.filter(matching_spare(filters['q'], 'spare'))
         if filters['warehouse']:
             queryset = queryset.filter(warehouse=filters['warehouse'])
         if filters['company']:

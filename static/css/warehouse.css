@@ -44,6 +44,10 @@ h1, h2 { letter-spacing: -.025em; }
 .sidebar-account .account-name { max-width: 8.5rem; }
 .sidebar-account .account-role { font-size: .75rem; }
 .table-responsive { max-width: 100%; }
+.merge-source-table { min-width: 42rem; }
+.merge-source-table th:nth-child(2) { min-width: 17rem; }
+.merge-source-table td:nth-child(3), .merge-source-table td:nth-child(4) { min-width: 10rem; }
+.merge-selection .select2-selection--multiple .select2-selection__choice { max-width: 100%; white-space: normal; }
 .table td { overflow-wrap: break-word; }
 .warehouse-pagination { align-items: center; border-top: 1px solid var(--warehouse-line); display: flex; flex-wrap: wrap; gap: .8rem 1rem; justify-content: space-between; padding: 1rem .25rem; }
 .pagination-summary { display: flex; flex-direction: column; font-size: .82rem; gap: .15rem; }

@@ -50,7 +50,7 @@ class InvoiceUploadForm(InvoiceHeaderForm):
 class InvoiceLineForm(forms.Form):
     """Проверяет запчасть, количество, цену и допустимую сумму строки."""
     spare = forms.ModelChoiceField(
-        label='Запчасть', queryset=Spares.objects.order_by('name', 'pk'), widget=RemoteChoiceSelect('spares'),
+        label='Запчасть', queryset=Spares.objects.active().order_by('name', 'pk'), widget=RemoteChoiceSelect('spares'),
     )
     measure = forms.ModelChoiceField(
         label='Единица измерения', queryset=MeasureMeasurement.objects.order_by('name', 'pk'), required=False,

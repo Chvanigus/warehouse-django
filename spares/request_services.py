@@ -84,10 +84,11 @@ def submit_stock_request(kind, payload, *, actor, title):
     title = (title or '').strip()[:StockRequest._meta.get_field('title').max_length]
     if not title:
         raise ValidationError('Укажите описание заявки.')
-    from .request_operations import extract_payload_warehouse_ids
+    from .request_operations import extract_payload_warehouse_ids, validate_payload_spares_active
     payload = _snapshot(payload)
     warehouse_ids = extract_payload_warehouse_ids(kind, payload)
     require_warehouse_access(actor, *warehouse_ids, write=True)
+    validate_payload_spares_active(kind, payload)
     stock_request = StockRequest.objects.create(
         kind=kind, title=title, payload=payload, created_by=actor, created_by_name=actor.get_username(),
     )

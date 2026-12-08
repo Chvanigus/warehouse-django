@@ -4,7 +4,8 @@
 <main class="workspace">
   <div class="page-heading">
     <div><p class="eyebrow">Проверка справочников и остатков</p><h1>Качество данных</h1>
-      <p class="muted-copy mt-2 mb-0">Кандидаты для ручной сверки. Эта страница не изменяет записи.</p></div>
+      <p class="muted-copy mt-2 mb-0">Кандидаты для ручной сверки. Просмотр не изменяет записи.</p></div>
+    {% if can_merge_spares %}<a class="btn btn-outline-primary" href="{% url 'spares:spare_merge' %}">Выбрать записи для объединения</a>{% endif %}
   </div>
   <div class="row g-3 mb-4">
     {% if can_view_spares %}
@@ -29,13 +30,16 @@
     {% if can_view_spares %}
       <a class="btn btn-sm {% if kind == 'exact_name' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% querystring kind='exact_name' page=None %}"{% if kind == 'exact_name' %} aria-current="page"{% endif %}>Точные имена · {{ exact_count }}</a>
       <a class="btn btn-sm {% if kind == 'normalized_name' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% querystring kind='normalized_name' page=None %}"{% if kind == 'normalized_name' %} aria-current="page"{% endif %}>Нормализованные имена · {{ normalized_count }}</a>
+      <a class="btn btn-sm {% if kind == 'similar_name' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% querystring kind='similar_name' page=None %}"{% if kind == 'similar_name' %} aria-current="page"{% endif %}>Похожие названия · подсказки</a>
     {% endif %}
     {% if can_view_stock %}<a class="btn btn-sm {% if kind == 'stock' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="{% querystring kind='stock' page=None %}"{% if kind == 'stock' %} aria-current="page"{% endif %}>Полный ключ остатка · {{ stock_duplicate_count }}</a>{% endif %}
   </nav>
   {% if kind == 'normalized_name' %}<p class="small muted-copy">Сравнение без учёта регистра, повторных пробелов и различия «ё/е». Числа и знаки сохраняются; точные совпадения также включены.</p>{% endif %}
+  {% if kind == 'similar_name' %}<div class="alert alert-info">Это ограниченные подсказки по сходству названий, а не список подтверждённых дублей. Числа, обозначения с цифрами и единицы в названии должны совпасть. Поиск сравнивает ближайшие названия и может пропустить кандидатов. Артикулы и складские единицы проверяются отдельно перед объединением.</div>{% endif %}
   {% for group in duplicate_groups %}
     <section class="workspace-panel p-3 mb-3" aria-labelledby="duplicate-{{ forloop.counter }}">
       <h2 class="h6 mb-3 text-break" id="duplicate-{{ forloop.counter }}">{% if kind == 'stock' %}Одинаковый складской ключ{% else %}{{ group.name }}{% endif %} <span class="badge text-bg-light">Записей {{ group.count }}</span></h2>
+      {% if kind == 'similar_name' %}<p class="small muted-copy">Сходство названий {{ group.similarity }}% · требуется ручная сверка</p>{% endif %}
       <div class="table-responsive"><table class="table table-sm align-middle mb-0">
         <thead><tr><th scope="col">ID</th><th scope="col">Запчасть</th><th scope="col">Артикул</th>{% if kind == 'stock' %}<th scope="col">Склад / фирма</th><th scope="col">Единица</th><th scope="col">Цена</th><th scope="col">Остаток</th>{% endif %}</tr></thead>
         <tbody>
@@ -48,6 +52,7 @@
         </tbody>
       </table></div>
       {% if group.count > 10 %}<p class="small muted-copy mb-0 mt-2">Показаны первые 10 записей группы. Для проверки названия откройте справочник номенклатуры.</p>{% endif %}
+      {% if group.merge_url %}<a class="btn btn-sm btn-outline-primary mt-3" href="{{ group.merge_url }}">Проверить объединение</a>{% endif %}
     </section>
   {% empty %}<p class="workspace-panel p-4 muted-copy">В этом виде проверки кандидатов в дубли нет.</p>{% endfor %}
   {% include 'spares/journal_pagination.html' with pagination_label='Страницы групп дублей' %}

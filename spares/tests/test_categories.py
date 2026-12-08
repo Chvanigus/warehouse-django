@@ -18,6 +18,7 @@ from spares.catalog_forms import SpareCatalogForm
 from spares.classification import classify_name, find_name_duplicates
 from spares.models import Company, SpareCategory, Spares, Stock, Warehouses
 from spares.report_forms import StockFilterForm
+from spares.tests.spare_fixtures import legacy_spare
 
 
 class ClassificationRuleTests(SimpleTestCase):
@@ -112,9 +113,9 @@ class CategoryWorkflowTests(TestCase):
     def test_manual_assignments_and_unmarked_existing_categories_are_preserved(self):
         """Не переопределять ни ручное «не определено», ни категорию стороннего справочника."""
         records = [
-            Spares.objects.create(name='Насос топливный', category=self.unknown, category_source='manual'),
-            Spares.objects.create(name='Насос топливный', category=self.fuel),
-            Spares.objects.create(name='Насос топливный', category_source='manual'),
+            legacy_spare(name='Насос топливный', category=self.unknown, category_source='manual'),
+            legacy_spare(name='Насос топливный', category=self.fuel),
+            legacy_spare(name='Насос топливный', category_source='manual'),
         ]
         before = list(Spares.objects.filter(pk__in=[item.pk for item in records]).values())
         call_command('classify_spares', apply=True, stdout=StringIO())
@@ -161,7 +162,7 @@ class CategoryWorkflowTests(TestCase):
 
     def test_duplicate_report_never_merges_or_changes_quantity(self):
         """Одинаковое имя и полный ключ лишь попадают в отчёт для ручной сверки."""
-        duplicate = Spares.objects.create(name=self.spare.name, sku='OTHER')
+        duplicate = legacy_spare(name=self.spare.name, sku='OTHER')
         other = Stock(
             spare=self.spare, warehouse=self.stock.warehouse, company=self.stock.company,
             actual_balance=3,

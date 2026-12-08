@@ -5,7 +5,7 @@ x-database-environment: &database-environment
 
 x-app: &app
   build: .
-  image: ${WAREHOUSE_IMAGE:-warehouse-django:1.1.0}
+  image: ${WAREHOUSE_IMAGE:-warehouse-django:1.2.0}
   init: true
   environment:
     <<: *database-environment

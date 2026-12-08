@@ -124,9 +124,14 @@ def read_invoice_workbook(upload):
     ) as error:
         raise ValidationError('Не удалось прочитать файл XLSX. Скачайте шаблон и сохраните новый файл.') from error
 
-    parts = _names_by_key(Spares)
+    parts, codes = {}, {}
+    for pk, name, sku, merged_into in Spares.objects.values_list('pk', 'name', 'sku', 'merged_into_id').iterator():
+        canonical = merged_into or pk
+        parts.setdefault(name.strip().casefold(), set()).add(canonical)
+        if sku:
+            codes[sku] = canonical
+    parts = {name: sorted(ids) for name, ids in parts.items()}
     measures = _names_by_key(MeasureMeasurement)
-    codes = dict(Spares.objects.exclude(sku__isnull=True).values_list('sku', 'pk'))
     lines, errors = [], []
     for row, values in rows:
         sku, part, measure, quantity, price = map(_as_text, values)

@@ -1,13 +1,13 @@
 """Постраничный расчёт оборота по запчастям и единицам измерения."""
 
 from itertools import islice
-from re import escape
 
 from django.db.models import Q, Sum, Value
 from django.db.models.functions import Coalesce, Lower
 
 from .analytics_data import CENT, ZERO, period_operations
 from .models import Receipt, WriteOff
+from .spare_search import matching_spare
 
 
 POSITION_FIELDS = ('spare_id', 'spare__name', 'spare__sku', 'measure_id', 'measure__name')
@@ -24,8 +24,7 @@ class TurnoverReport:
         for model, amount_field, prefix in ((Receipt, 'amount', 'receipts'), (WriteOff, 'total_amount', 'writeoffs')):
             operations = period_operations(model, start, end, filters['company'], filters['warehouse'], user)
             if query := filters.get('q'):
-                pattern = escape(query)
-                operations = operations.filter(Q(spare__name__iregex=pattern) | Q(spare__sku__iregex=pattern))
+                operations = operations.filter(matching_spare(query, 'spare'))
             self.sources.append((operations, amount_field, prefix))
 
     def positions(self):

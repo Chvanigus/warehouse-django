@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Объединение дублей запчастей{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/operations.css' %}">{{ form.media.css }}{% endblock %}
+{% block content %}
+<main class="workspace">
+  <div class="page-heading">
+    <div><p class="eyebrow">Качество данных · проверка дублей</p><h1>Объединение запчастей</h1>
+      <p class="muted-copy mt-2 mb-0">Выберите основную запись и дубли. На следующем шаге проверьте все последствия.</p></div>
+    <a class="btn btn-outline-secondary" href="{% url 'spares:data_quality' %}">К качеству данных</a>
+  </div>
+  {% if truncated %}<div class="alert alert-warning" role="alert">В форме показаны первые 20 дублей из выбранного набора. Остальные проверьте отдельным объединением.</div>{% endif %}
+  <form method="post" class="workspace-panel merge-selection p-3 p-lg-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="row g-4">
+      {% for field in form %}<div class="col-12 col-xl-6 operation-field">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        <p class="form-text mb-0">{{ field.help_text }}</p>
+        {% if field.errors %}<div class="text-danger mt-2" role="alert">{{ field.errors }}</div>{% endif %}
+      </div>{% endfor %}
+    </div>
+    <p class="small muted-copy mt-4">Если вы пришли из группы кандидатов, проверьте предварительный выбор основной записи. Сходство названий само по себе не подтверждает, что это одна запчасть.</p>
+    <p class="small muted-copy">Объединение доступно только при наличии прав на все затронутые склады. Разные артикулы, единицы измерения и конфликтующие остатки могут заблокировать действие.</p>
+    <button class="btn btn-primary" type="submit">Проверить и показать последствия</button>
+  </form>
+</main>
+{% endblock %}
+{% block extra_javascript %}{{ form.media.js }}{% endblock %}

@@ -4,10 +4,12 @@ from decimal import Decimal
 
 from django.apps import apps
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, router, transaction
 from django.db.models import F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce, Round
 from django.db.models.lookups import IsNull
+from .database_lock import lock_warehouse_writes
+from .validators import require_active_spare
 
 
 class StockMinimumQuerySet(models.QuerySet):
@@ -58,6 +60,18 @@ class StockMinimum(models.Model):
     )
 
     objects = StockMinimumQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        """Не создаёт правило для архивной запчасти после устаревшей формы или прямого вызова."""
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            lock_warehouse_writes(using)
+            update_fields = kwargs.get('update_fields')
+            spare_id = self.spare_id
+            if self.pk and update_fields is not None and not {'spare', 'spare_id'}.intersection(update_fields):
+                spare_id = type(self).objects.using(using).filter(pk=self.pk).values_list('spare_id', flat=True).first()
+            require_active_spare(spare_id, using)
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         """Вернуть подпись порога с запчастью, складом, фирмой и единицей."""

@@ -37,3 +37,9 @@ class RemoteChoiceSelect(forms.Select):
             return super().optgroups(name, value, attrs)
         finally:
             self.choices = original
+
+
+class RemoteMultipleChoiceSelect(RemoteChoiceSelect):
+    """Ищет несколько выбранных записей без выгрузки полного справочника в страницу."""
+
+    allow_multiple_selected = True

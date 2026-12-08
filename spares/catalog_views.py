@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError, Q
+from django.db import transaction
 from django.http import Http404, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.functional import cached_property
@@ -16,6 +17,7 @@ from .catalog_forms import ManualStockForm, SpareCatalogForm, StockCorrectionFor
 from .pagination import BoundedPaginationMixin
 from .permission_views import CurrentPermissionPostMixin
 from .report_forms import StockMinimumFilterForm
+from .spare_search import matching_spare
 from .stock_adjustments import save_manual_stock
 from .warehouse_access import WarehouseScopedViewMixin, scope_form
 
@@ -58,6 +60,11 @@ class CatalogIndexView(LoginRequiredMixin, TemplateView):
 class CatalogViewMixin(WarehouseScopedViewMixin, LoginRequiredMixin, PermissionRequiredMixin):
     """Связывает маршрут справочника с его моделью, полями и правами."""
     action = 'view'
+
+    def get_queryset(self):
+        """Оставляет в прикладном справочнике только действующие запчасти."""
+        queryset = super().get_queryset()
+        return queryset.active() if self.model is models.Spares else queryset
 
     def dispatch(self, request, *args, **kwargs):
         """Подставляет модель по коду справочника перед проверкой доступа."""
@@ -110,7 +117,8 @@ class CatalogListView(CatalogListingMixin, ListView):
 
     def get_queryset(self):
         """Ищет по названию, артикулу или связанным полям назначения техники."""
-        query = re.escape(self.request.GET.get('q', '').strip())
+        search = self.request.GET.get('q', '').strip()[:100]
+        query = re.escape(search)
         queryset = super().get_queryset()
         if self.model is models.MachineWorker:
             queryset = queryset.select_related('worker', 'machine', 'trailer').order_by('worker__name', 'pk')
@@ -134,7 +142,7 @@ class CatalogListView(CatalogListingMixin, ListView):
                     queryset = queryset.none()
             if self.request.GET.get('needs_review') == '1':
                 queryset = queryset.filter(category_needs_review=True)
-            return queryset.filter(Q(name__iregex=query) | Q(sku__iregex=query)) if query else queryset
+            return queryset.filter(matching_spare(search)) if search else queryset
         return queryset.filter(name__iregex=query) if query else queryset
 
     def get_context_data(self, **kwargs):
@@ -191,6 +199,13 @@ class CatalogFormMixin(CurrentPermissionPostMixin, CatalogViewMixin):
     """Обеспечивает общий шаблон и атомарное сохранение записей справочника."""
     template_name = 'spares/catalog/form.html'
 
+    def get_form(self, form_class=None):
+        """Убирает архивные позиции из выбора минимальных остатков."""
+        form = super().get_form(form_class)
+        if self.model is models.StockMinimum:
+            form.fields['spare'].queryset = form.fields['spare'].queryset.active()
+        return form
+
     def get_form_class(self):
         """Для запчастей использовать форму с защитой ручного назначения категории."""
         if self.model is models.Spares:
@@ -203,7 +218,14 @@ class CatalogFormMixin(CurrentPermissionPostMixin, CatalogViewMixin):
 
     def form_valid(self, form):
         """Сохраняет запись и показывает уведомление об успехе."""
-        response = super().form_valid(form)
+        try:
+            with transaction.atomic():
+                response = super().form_valid(form)
+        except ValidationError as error:
+            if self.model is not models.Spares:
+                raise
+            form.add_error(None, error)
+            return self.form_invalid(form)
         messages.success(self.request, 'Запись сохранена.')
         return response
 

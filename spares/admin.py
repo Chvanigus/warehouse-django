@@ -7,6 +7,7 @@ from django.db import transaction
 from django.http import HttpResponseRedirect
 
 from .catalog_forms import ManualStockForm, SpareCatalogForm, StockCorrectionForm
+from .database_lock import lock_warehouse_writes
 from .forms import ReceiptForm, WriteOffForm
 from .models import SpareCategory, Spares, Warehouses, Company, Contractors, Workers, Machines, MachineWorker, MeasureMeasurement, \
     Trailers, Receipt, Stock, WriteOff, Movement
@@ -61,6 +62,18 @@ class SparesAdmin(admin.ModelAdmin):
     list_display = ('name', 'sku', 'category', 'category_needs_review')
     list_filter = ('category', 'category_needs_review')
     search_fields = ('name', 'sku')
+
+    def get_queryset(self, request):
+        """Оставить архивные алиасы только в аудите, исключив их из обычной правки."""
+        return super().get_queryset(request).active()
+
+    def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
+        """Проверять имя и сохранять форму под той же блокировкой, что и объединение."""
+        if request.method == 'POST':
+            with transaction.atomic():
+                lock_warehouse_writes()
+                return super().changeform_view(request, object_id, form_url, extra_context)
+        return super().changeform_view(request, object_id, form_url, extra_context)
 
 
 @admin.register(SpareCategory)
